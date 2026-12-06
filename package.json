@@ -35,6 +35,7 @@
     "qa:config": "node qa/harness.mjs ./config.mjs \"node ./dist/bin.js\"",
     "qa": "npm run qa:skills && npm run qa:config",
     "qa:accept": "bash qa/acceptance.sh",
+    "qa:incidents": "node qa/incidents-gate.mjs",
     "qa:fp-gate": "PF=\"node ./dist/bin.js\" bash scripts/qa-fp-gate.sh",
     "canary": "PF=\"node ./dist/bin.js\" bash scripts/canary-latest-skills.sh",
     "prepublishOnly": "npm ci && npm run build && npm test && npm run qa && npm run qa:accept && npm run qa:fp-gate"

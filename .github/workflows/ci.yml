@@ -55,5 +55,7 @@ jobs:
       - run: npm run qa # skills.mjs + config.mjs scenario suites (plain Node, cross-platform)
       - run: npm run qa:accept # scoped-acceptance attack suite (ACC-*) — bash, Linux only
         if: matrix.os == 'ubuntu-latest'
+      - run: npm run qa:incidents # INC-* incident/probe gate vs expected-failures manifest — Linux only
+        if: matrix.os == 'ubuntu-latest'
       - run: npm run qa:fp-gate # bash + git clone — Linux only
         if: matrix.os == 'ubuntu-latest'

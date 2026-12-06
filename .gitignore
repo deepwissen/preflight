@@ -6,3 +6,6 @@ dist/
 
 # QA harness output
 *.results.json
+
+# incident/probe harness output
+qa/*.results.json
