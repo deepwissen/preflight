@@ -142,9 +142,27 @@ export function buildContextRow(absPath: string, displayPath: string): ContextRo
  *  and what the engine classifies by (must end in SKILL.md or sit under
  *  .claude/{skills,commands,agents}); `absPath` is where the content is read from. */
 export function buildRow(absPath: string, displayPath: string): SkillRow {
-  const content = readFileSync(absPath, "utf8");
+  // A skill we can't read (permissions, or it vanished mid-scan) must not crash the whole
+  // manifest — surface it as an error finding instead. A skill we can't read is a skill we
+  // can't vet, so it fails the gate.
+  let content: string;
+  let unreadable = false;
+  try {
+    content = readFileSync(absPath, "utf8");
+  } catch {
+    content = "";
+    unreadable = true;
+  }
   const scope = extractSkillScope(displayPath, content);
   const findings = scanSkill(displayPath, content);
+  if (unreadable) {
+    findings.unshift({
+      severity: "error",
+      rule: "skill-unreadable",
+      message: "Could not read this skill file (permissions?) — it can't be scanned",
+      line: 1,
+    });
+  }
   const bundle = enumerateBundle(absPath);
   const all = [...findings, ...bundle.scripts.flatMap((s) => s.findings)];
   return {

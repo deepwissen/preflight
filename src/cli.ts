@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
-import { resolve, dirname, join, basename, relative } from "node:path";
+import { resolve, dirname, join, basename, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 import {
@@ -43,6 +43,8 @@ import {
   hashFile,
   gitUser,
   checkAcceptance,
+  acceptancesCorrupt,
+  rulesFiringOn,
   ACCEPT_PATH,
   type Acceptance,
 } from "./accept.js";
@@ -241,6 +243,11 @@ function runManifest(argv: string[], out: (s: string) => void, err: (s: string) 
   const report = buildScopes(scopesFromFlags(values, projectRoot));
   // Scoped acceptance: read-only from the PROJECT ROOT (never staged/scanned content).
   const accept = { acceptances: loadAcceptances(projectRoot), projectRoot };
+  if (acceptancesCorrupt(projectRoot)) {
+    err(
+      yellow(`⚠ ${ACCEPT_PATH} is not valid JSON — ignoring all acceptances; every finding will fire.\n`)
+    );
+  }
   if (values.sarif) {
     out(renderManifestSarif(report, accept) + "\n");
   } else if (values.json) {
@@ -730,13 +737,41 @@ function runAccept(argv: string[], out: (s: string) => void, err: (s: string) =>
     return 2;
   }
   const expires = typeof values.expires === "string" ? values.expires.trim() : "";
-  if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) {
+  if (expires && (!/^\d{4}-\d{2}-\d{2}$/.test(expires) || Number.isNaN(Date.parse(expires)))) {
     err(`preflight accept: --expires must be an ISO date (YYYY-MM-DD)\n`);
     return 2;
   }
-  const abs = join(projectRoot, file);
+  if (expires && expires < today) {
+    err(`preflight accept: --expires ${expires} is in the past — an expired acceptance suppresses nothing\n`);
+    return 2;
+  }
+  // Only project files can be accepted. Reject Windows separators, `..` escapes and
+  // absolute paths, then (for anything that exists) reject a symlink whose *real* target
+  // leaves the project — so an acceptance can't be minted for a file the gate never scans,
+  // or for a link out to /etc.
+  const abs = resolve(projectRoot, file);
+  const rel = relative(projectRoot, abs);
+  let outside = file.includes("\\") || rel === "" || rel.split("/").includes("..") || isAbsolute(rel);
+  if (!outside && existsSync(abs)) {
+    try {
+      const realRel = relative(realpathSync(projectRoot), realpathSync(abs));
+      outside = realRel.startsWith("..") || isAbsolute(realRel);
+    } catch {
+      outside = false; // unreadable target → the existence/hash checks below handle it
+    }
+  }
+  if (outside) {
+    err(`preflight accept: ${file} is outside the project — only files under the project root can be accepted\n`);
+    return 2;
+  }
   if (!existsSync(abs)) {
     err(`preflight accept: no such file in this project: ${file}\n`);
+    return 2;
+  }
+  // The rule must actually fire on this file; otherwise the acceptance is dead weight that
+  // suppresses nothing and hides the fact that the user accepted the wrong rule.
+  if (!rulesFiringOn(file, abs).has(rule)) {
+    err(`preflight accept: ${bold(rule)} does not fire on ${file} — nothing to accept (check the rule id)\n`);
     return 2;
   }
   const hash = hashFile(abs);
