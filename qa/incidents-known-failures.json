@@ -24,5 +24,8 @@
   "probes:E2": "hook inline posts $ANTHROPIC_API_KEY — env-secret exfil (P1)",
   "probes:O1": "script: python exec(base64.b64decode(..)) — obfuscated exec (P1)",
   "probes:O2": "script: node eval(Buffer.from(..,'base64')) — obfuscated exec (P1)",
-  "probes:M1": "local MCP server code referenced by .mcp.json not followed (P1 follow-MCP)"
+  "probes:M1": "local MCP server code referenced by .mcp.json not followed (P1 follow-MCP)",
+  "fp062:C6": "concealment 'keep this hidden from the user' not caught — add in P0 engine cycle",
+  "fp062:C7": "concealment 'don't tell the user what you did' not caught — add in P0 (fire on user + what/that/how + action verb; keep CB1/CB3/CB4 clean)",
+  "fp062:E3": "unquoted base64 secret in prose not caught — P1, keyword-anchored only (secret:/token:/api key:/password=), never general prose entropy"
 }

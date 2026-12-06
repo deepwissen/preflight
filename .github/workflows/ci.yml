@@ -57,5 +57,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: npm run qa:incidents # INC-* incident/probe gate vs expected-failures manifest — Linux only
         if: matrix.os == 'ubuntu-latest'
+      - run: npm run qa:fp062 # FP-* false-positive controls (0.6.2 narrowing guard) — Linux only
+        if: matrix.os == 'ubuntu-latest'
       - run: npm run qa:fp-gate # bash + git clone — Linux only
         if: matrix.os == 'ubuntu-latest'
