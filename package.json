@@ -1,6 +1,6 @@
 {
   "name": "@deepwissen/preflight",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Get your AI agent flight-ready — inventory, scope, and scan the skills it carries, before it flies.",
   "license": "MIT",
   "type": "module",
@@ -34,8 +34,9 @@
     "qa:skills": "node qa/harness.mjs ./skills.mjs \"node ./dist/bin.js\"",
     "qa:config": "node qa/harness.mjs ./config.mjs \"node ./dist/bin.js\"",
     "qa": "npm run qa:skills && npm run qa:config",
+    "qa:accept": "bash qa/acceptance.sh",
     "qa:fp-gate": "PF=\"node ./dist/bin.js\" bash scripts/qa-fp-gate.sh",
-    "prepublishOnly": "npm ci && npm run build && npm test && npm run qa && npm run qa:fp-gate"
+    "prepublishOnly": "npm ci && npm run build && npm test && npm run qa && npm run qa:accept && npm run qa:fp-gate"
   },
   "dependencies": {
     "@deepwissen/preflight-core": "^0.1.37"

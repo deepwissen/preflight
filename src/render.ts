@@ -367,8 +367,11 @@ export function renderCheck(row: SkillRow, accept?: AcceptCtx): string {
   const health = skillHealth(row);
   const vcolor = health.verdict === "healthy" ? green : health.verdict === "needs attention" ? yellow : redBold;
   const vmark = vcolor(health.verdict === "healthy" ? "✓" : health.verdict === "needs attention" ? "⚠" : "✗");
+  // "healthy" overstates what a static scan proves — it found nothing, which isn't the same
+  // as safe. Word the verdict as what was actually checked.
+  const vlabel = health.verdict === "healthy" ? "no known risky patterns" : health.verdict;
   L.push("");
-  L.push(`HEALTH: ${vmark} ${vcolor(health.verdict)}`);
+  L.push(`HEALTH: ${vmark} ${vcolor(vlabel)}`);
   for (const d of health.dims) {
     L.push(`  ${hmark(d.status)} ${pad(d.key, 9)} ${d.note}`);
   }
