@@ -1,0 +1,22 @@
+name: canary-latest-skills
+
+# Non-blocking: schedule + manual only (never on push/PR), so it can't gate merges. A
+# failed run is the alert — GitHub notifies on scheduled-workflow failure. It tracks the
+# MOVING anthropics/skills HEAD; the blocking, pinned gate lives in ci.yml (qa:fp-gate).
+on:
+  schedule:
+    - cron: "17 7 * * *" # nightly ~07:17 UTC
+  workflow_dispatch:
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - run: npm run canary
