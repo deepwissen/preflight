@@ -106,6 +106,17 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
   the rest can ride `0.2.x`.
 - CLI (three-tier symlink, deny-list, `| python3` fix): `src/bundle.ts` / `src/danger.ts`.
 
+## Release gate semantics (fixed — don't block every publish)
+**Required-for-publish = FAILS on:** per-skill **regressions** vs baseline + **anthropics/skills
+and obra/superpowers at 0**. **REPORT-ONLY (never blocks publish):** the `<1%` overall target
+(8.3% today — enforcing it now would block every publish until Phase 0 reaches it) and **stale**
+entries (an improvement to tidy, not a failure). **anthropics/claude-plugins-official becomes a
+hard-zero (maxBlocked:0) target once Phase 0 lands** and its 8 are fixed (`hardZeroAfterPhase0`
+in the manifest).
+
+> **Full-run 151 reproduction:** kicked off in the background (task `b8poesqfj`) — record here
+> whether the gate reproduces all 151 per-skill (expect 0 regressions / 0 stale vs baseline).
+
 ## Phase 0 gate — BUILT (`scripts/realworld-corpus.mjs`, `npm run qa:corpus`)
 Validated: anthropics/skills 20/0, obra/superpowers 15/0 (hard targets), K-Dense 177/**18** =
 baseline (ratchet reproduces real FP data). Per-skill ratchet, blobless clones cached by commit

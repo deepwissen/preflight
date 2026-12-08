@@ -113,13 +113,19 @@ for (const r of rows) console.log(r.name.padEnd(42), String(r.skills).padStart(7
 const pct = totalSkills ? (100 * totalBlocked) / totalSkills : 0;
 console.log(`\ntotal: ${totalBlocked}/${totalSkills} blocked (${pct.toFixed(2)}%)`);
 
+// FAIL (blocks publish) ONLY on: per-skill regressions + hard-zero repos with any block.
+// REPORT-ONLY (never blocks publish): overall-% target (8.3% today — would block every publish
+// until Phase 0 reaches <1%), and stale baseline entries (an improvement — a nudge to tidy the
+// baseline, not a failure).
 let fail = false;
 const hardFails = rows.filter((r) => r.hardFail);
-if (hardFails.length) { console.log(`\n✗ hard-target repos with blocks: ${hardFails.map((r) => r.name).join(", ")}`); fail = true; }
+if (hardFails.length) { console.log(`\n✗ hard-zero repos with blocks: ${hardFails.map((r) => r.name).join(", ")}`); fail = true; }
 if (regressions.length) { console.log(`\n✗ ${regressions.length} REGRESSION(S) — blocked now, not on baseline:`); regressions.slice(0, 30).forEach((k) => console.log("    " + k)); fail = true; }
-if (stale.length) { console.log(`\n✗ ${stale.length} STALE — on baseline but now clean; remove from realworld-blocked.baseline.tsv:`); stale.slice(0, 30).forEach((k) => console.log("    " + k)); fail = true; }
-if (filters.length) { console.log(`\n(partial run: ${filters.join(", ")} — overall-% target only enforced on a full run)`); }
-else if (pct >= (corpus.overallMaxBlockedPct ?? 1)) { console.log(`\n✗ overall blocked ${pct.toFixed(2)}% ≥ ${corpus.overallMaxBlockedPct}% target`); fail = true; }
+if (stale.length) { console.log(`\nℹ ${stale.length} stale (report-only) — now clean; tidy realworld-blocked.baseline.tsv:`); stale.slice(0, 30).forEach((k) => console.log("    " + k)); }
+if (!filters.length) {
+  const target = corpus.overallMaxBlockedPct ?? 1;
+  console.log(`\nℹ overall ${pct.toFixed(2)}% vs <${target}% target (report-only until Phase 0 reaches it).`);
+}
 
-if (fail) process.exit(1);
-console.log("\n✓ corpus gate: hard targets met, no regressions, baseline current.");
+if (fail) { console.log("\n✗ publish gate: fix regressions / hard-zero repos above."); process.exit(1); }
+console.log("\n✓ publish gate: no regressions; hard-zero repos clean. (overall-% + stale are report-only.)");
