@@ -60,6 +60,16 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
 
 1. **Confidence level; block only on high confidence — biggest lever.** Add `confidence`
    orthogonal to `severity` on findings.
+   - **STATUS (2026-12-xx): core foundation DONE** — `preflight-core` branch `feat/0.2.0-confidence`
+     (`3164fe3`): optional `confidence` on `SecretFinding`, stamped in `scanSecrets` (keyword +
+     entropy → `low`; provider tokens + private keys → `high`). Backward-compatible, no behavior
+     change yet (CLI gate still ignores it). 802 core tests + a stamping regression test.
+   - **Remaining, in order:** (i) run **Vet + the extension suites** against the new core
+     (both local: `../vet`, `../ai-preflight`) — the pre-bump gate; (ii) bump core **0.2.0** +
+     publish; (iii) CLI: read `confidence` through to the gate so `add`/`--fail-on` **block only
+     on non-low** findings (propagate through `scan.ts`→`LocatedFinding`→`exitForReport` + SARIF),
+     bump dep `^0.2.0` → `0.6.3`; (iv) corpus before/after (expect the 46 keyword+entropy blocks
+     to drop out, hard-zero repos stay 0).
    - **High (blocks):** provider-format tokens (`ghp_`/`sk_live_`/`AKIA…` that aren't the
      documented example), private-key block with a real key body, `curl|sh`, reverse shell,
      and the existing `script-destructive`/`fetch-execute` (keep blocking).
