@@ -114,8 +114,16 @@ entries (an improvement to tidy, not a failure). **anthropics/claude-plugins-off
 hard-zero (maxBlocked:0) target once Phase 0 lands** and its 8 are fixed (`hardZeroAfterPhase0`
 in the manifest).
 
-> **Full-run 151 reproduction:** kicked off in the background (task `b8poesqfj`) — record here
-> whether the gate reproduces all 151 per-skill (expect 0 regressions / 0 stale vs baseline).
+> **Full-run 151 reproduction (b8poesqfj, done): DID NOT reproduce cleanly — 8.78%, with 28
+> "regressions" all `alirezarezvani/.codex/skills/*`.** Root cause: `findSkills` walks *every*
+> `SKILL.md`, so it counts agent-MIRROR dirs (`.codex/skills/`, likely `.gemini/`, `.cursor/`)
+> that the baseline's canonical-`skills/` scan never included. It's a **discovery-scope
+> mismatch, not a detection diff** — the mirrored copies block for the same reasons as their
+> `skills/` originals.
+> **Fix BEFORE trusting the gate (next session, first thing):** either (a) scope `findSkills`
+> to canonical locations (`skills/`, `.claude/skills/`) and exclude agent-mirror dirs, or
+> (b) include them and re-baseline (with reasons). Until then the gate over-counts; the
+> hard-zero repos (anthropics/skills, superpowers) were unaffected (0/0).
 
 ## Phase 0 gate — BUILT (`scripts/realworld-corpus.mjs`, `npm run qa:corpus`)
 Validated: anthropics/skills 20/0, obra/superpowers 15/0 (hard targets), K-Dense 177/**18** =
