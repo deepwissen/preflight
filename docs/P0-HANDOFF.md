@@ -97,6 +97,17 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
    match only whole-word secret names: `password`, `passwd`, `secret`, `token`, `api_key`,
    `client_secret`, `private_key`. Treat bare `key` as secret only if the value is a known
    token format or long+genuinely-random with no `/`, `.`, or spaces.
+   - **DONE** — core branch `feat/0.2.0-confidence` (`367a3e3`): whole-word front gate
+     (`keyNameKind` tokenizes the full key id; bare `key` needs a token-shaped value via
+     `isTokenShapedValue`) replaces the `\w*(word)\w*` substring match + ~20 subtract-filters.
+     **Bare `pass` dropped** as a secret name (English word / `PASS:"PASS"` FP source);
+     `password`/`passwd`/`pwd` kept — updated 2 core tests (`pass`→`pwd`). FPs now clean:
+     `key="…/qc.parquet"`, `"key":"shift+enter"`, `PASS:"PASS"`, `standard_inchi_key`,
+     `tokenizer`, `monkey`. Real secrets (+ dotted-but-high-entropy values) still fire.
+     **802 core tests; CLI 166, fp062 15/18, incidents 18/43 unchanged.**
+   - Note: corpus *blocked* stays ~119 (keyword-secret is already **low** from fix #1, so it
+     never counted toward the gate); #2's win is removing the false keyword-secret **findings**
+     (noise + `--strict` blocks), confirmed on the FP cases. Guardrail corpus run: 119/1825, 0 regressions, hard-zero 0 — confirmed (blocked unchanged).
 3. **Whole-word password fields.** Field name must be a whole-word password name; value must
    not be a word, slug, status label, or `hashed_*` placeholder.
 4. **Shape-aware / charset entropy.** hex needs 32+ chars; base64 needs 20+ at ~4.5; exclude
