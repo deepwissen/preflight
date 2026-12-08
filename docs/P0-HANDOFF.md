@@ -15,7 +15,7 @@
 | INC-* (incidents + probes) | **18/43** | `qa:incidents` | BC1–BC5 |
 | FP-* (fp062) | **15/18** | `qa:fp062` | CB1–CB4, EB1, EB2 |
 | fp-gate (pinned `e4bb5d9`) | pass | `qa:fp-gate` | anthropics/skills |
-| **real-world corpus (7 repos)** | **151/1825 blocked (8.3%)** | *(script TODO)* | anthropics/* + superpowers = **0** |
+| **real-world corpus (7 repos)** | **151/1825 blocked (8.3%)** | `qa:corpus` ✅ | anthropics/* + superpowers = **0** |
 | benign plugin | pass (local) | plugin suite | — |
 
 Gate semantics (INC-*/FP-*): green **iff** no un-listed case fails (regression) **and** no
@@ -106,7 +106,16 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
   the rest can ride `0.2.x`.
 - CLI (three-tier symlink, deny-list, `| python3` fix): `src/bundle.ts` / `src/danger.ts`.
 
-## Phase 0 gate (build the script FIRST — until it runs, "<1%" is a goal, not a gate)
+## Phase 0 gate — BUILT (`scripts/realworld-corpus.mjs`, `npm run qa:corpus`)
+Validated: anthropics/skills 20/0, obra/superpowers 15/0 (hard targets), K-Dense 177/**18** =
+baseline (ratchet reproduces real FP data). Per-skill ratchet, blobless clones cached by commit
+(`.corpus-cache/`, gitignored), nightly + release-gate CI (`.github/workflows/realworld-corpus.yml`;
+**run green before any `npm publish`**). Blocked = any SKILL.md **or bundle** finding at
+warning/error (NOT the health dim status — "risk" = error there; counting findings directly is
+the fix). `reason` column added to the baseline for triage (all `unreviewed` until reviewed).
+Next: a full 7-repo run to confirm the 151 baseline, then fix #1.
+
+### (original intent, retained)
 Pin the 7 repos (`qa/realworld-corpus.json`): **anthropics/* and obra/superpowers = 0 blocked,
 overall < 1%.** Every fix must also keep **incidents + fp062 must-fire + the secret suites**
 green, plus the hold-out. Turn each FP class into a clean `fp0*.mjs`-style control as it's fixed.

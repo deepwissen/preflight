@@ -37,6 +37,7 @@
     "qa:accept": "bash qa/acceptance.sh",
     "qa:incidents": "node qa/incidents-gate.mjs",
     "qa:fp062": "node qa/fp062-gate.mjs",
+    "qa:corpus": "node scripts/realworld-corpus.mjs",
     "qa:fp-gate": "PF=\"node ./dist/bin.js\" bash scripts/qa-fp-gate.sh",
     "canary": "PF=\"node ./dist/bin.js\" bash scripts/canary-latest-skills.sh",
     "prepublishOnly": "npm ci && npm run build && npm test && npm run qa && npm run qa:accept && npm run qa:fp-gate"

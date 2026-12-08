@@ -1,0 +1,27 @@
+name: realworld-corpus
+
+# Real-world FP gate over 7 pinned public repos (~1,825 skills). Heavy (clones + scans), so it
+# runs NIGHTLY and on demand — NOT per-PR. It is a RELEASE GATE: run it green before any
+# `npm publish` (see docs/P0-HANDOFF.md). Clones are cached by the pinned commit set.
+on:
+  schedule:
+    - cron: "41 6 * * *" # nightly ~06:41 UTC
+  workflow_dispatch:
+
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      # Cache the blobless clones keyed by the pinned commit set (corpus manifest).
+      - uses: actions/cache@v4
+        with:
+          path: .corpus-cache
+          key: corpus-${{ hashFiles('qa/realworld-corpus.json') }}
+      - run: npm run qa:corpus
