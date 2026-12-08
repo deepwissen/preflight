@@ -76,8 +76,14 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
 3. **Whole-word password fields.** Field name must be a whole-word password name; value must
    not be a word, slug, status label, or `hashed_*` placeholder.
 4. **Shape-aware / charset entropy.** hex needs 32+ chars; base64 needs 20+ at ~4.5; exclude
-   anything with path separators or spaces, and letters-only known-alphabet constants (see §3
-   canonical case). Shape first, threshold second.
+   anything with path separators or spaces. Shape first, threshold second.
+   - ⚠️ **Do NOT exempt "letters-only / no digits"** — base32 2FA seeds and mixed-case random
+     keys are letters-only real secrets. Exempt only a genuine **alphabet constant**, defined
+     as ALL THREE: (a) every character appears exactly once (all-distinct), (b) in alphabetical
+     or a known order (A–Z, ACGT, the amino-acid letters), (c) no mixed-case randomness.
+     `ACDEFGHIKLMNPQRSTVWYBXZUO` passes all three; a real key fails (a) and (c).
+   - **Add a must-fire control:** a letters-only *random* key (e.g. a base32 seed / mixed-case
+     random letters) must still fire, so the exemption can't quietly swallow real secrets.
 5. **Targeted context fixes (cheap, high-value — before any general region classifier).**
    - deny-/permission-list syntax → not `script-credential-access` (CLI `danger.ts`)
    - `… | python3 <file>` / `| python3 -`-vs-`| sh|bash` → only pipe-to-interpreter is
@@ -100,11 +106,23 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
   the rest can ride `0.2.x`.
 - CLI (three-tier symlink, deny-list, `| python3` fix): `src/bundle.ts` / `src/danger.ts`.
 
-## Phase 0 gate
-Pin the 7 repos (`qa/realworld-corpus.json`) as a CI corpus gate: **anthropics/* and
-obra/superpowers = 0 blocked, overall < 1%, no NEW block without a reviewed baseline entry.**
-Every fix must also keep **incidents + fp062 must-fire + the secret suites** green, plus the
-hold-out run. Turn each FP class into a clean `fp0*.mjs`-style control as it's fixed.
+## Phase 0 gate (build the script FIRST — until it runs, "<1%" is a goal, not a gate)
+Pin the 7 repos (`qa/realworld-corpus.json`): **anthropics/* and obra/superpowers = 0 blocked,
+overall < 1%.** Every fix must also keep **incidents + fp062 must-fire + the secret suites**
+green, plus the hold-out. Turn each FP class into a clean `fp0*.mjs`-style control as it's fixed.
+
+Design notes for the gate script:
+- **Ratchet per skill, not by count** (like the incident gate). A baselined skill that becomes
+  clean must be **removed** from the baseline in that commit; any skill **not** on the baseline
+  that becomes blocked **fails** the build. A count-only gate lets one fixed skill hide one
+  newly-broken one.
+- **Don't clone 7 repos every PR.** Cache clones by commit; run the gate **nightly + before
+  every release**, and make it **required for publishing**, not a per-commit PR check.
+- **Target is zero *blocking* FPs, not zero findings.** A security-teaching skill with
+  `password = "my_secret_password"  # BAD` *should* show a **low-confidence, non-blocking**
+  finding. Add a **`reason` column** to `realworld-blocked.baseline.tsv` so the baseline
+  distinguishes "still blocked by mistake" (must fix) from "deliberately shown, non-blocking"
+  (expected, stays). The gate counts **blocking** findings, not all findings.
 
 ### Before baseline (0.6.2) — reproduce, then show after per fix
 | Repo @ commit | Skills | Blocked |
