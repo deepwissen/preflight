@@ -10,7 +10,7 @@
 //   node scripts/realworld-corpus.mjs            # all repos
 //   node scripts/realworld-corpus.mjs anthropics # only repos whose name matches an arg (validation)
 import { execFileSync } from "node:child_process";
-import { readFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, realpathSync, rmSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative } from "node:path";
 
@@ -19,13 +19,17 @@ const repoRoot = join(here, "..");
 const BIN = join(repoRoot, "dist", "bin.js");
 const corpus = JSON.parse(readFileSync(join(repoRoot, "qa", "realworld-corpus.json"), "utf8"));
 const cacheRoot = join(repoRoot, ".corpus-cache");
-const filters = process.argv.slice(2);
+const BASELINE = join(repoRoot, "qa", "realworld-blocked.baseline.tsv");
+const args = process.argv.slice(2);
+const updateBaseline = args.includes("--update-baseline"); // regenerate the baseline from this run
+const filters = args.filter((a) => !a.startsWith("--")); // repo-name substrings
 
-// baseline: skill-key -> reason (we only need the key set for the ratchet)
+// baseline: skill-key -> reason (preserved when regenerating)
 const baseline = new Map();
-for (const line of readFileSync(join(repoRoot, "qa", "realworld-blocked.baseline.tsv"), "utf8").split("\n").slice(1)) {
-  const [skill] = line.split("\t");
-  if (skill?.trim()) baseline.set(skill.trim(), true);
+for (const line of readFileSync(BASELINE, "utf8").split("\n").slice(1)) {
+  if (!line.trim()) continue;
+  const [skill, , reason] = line.split("\t");
+  if (skill?.trim()) baseline.set(skill.trim(), (reason || "unreviewed").trim() || "unreviewed");
 }
 
 function ensureClone(repo) {
@@ -43,23 +47,44 @@ function ensureClone(repo) {
   return dir;
 }
 
-function findSkills(dir) {
+// Returns skill folders deduped BY REALPATH: [{ abs, rel }]. Follows symlinks (so mirrored
+// skills are reachable) but a realpath visited-set means a symlinked MIRROR folder resolves to
+// its canonical target and is counted once — while a REAL folder whose SKILL.md is a symlink
+// (a distinct installable skill — the bundle-symlink class) has its own realpath and is kept,
+// read through the link. (Symlinked files are NOT skipped.)
+export function findSkills(dir) {
+  const realRoot = realpathSync(dir);
+  const seenDirs = new Set(); // realpaths of walked dirs — loop + mirror-folder guard
+  const seenSkills = new Set(); // realpaths of skill folders — dedup
   const out = [];
   const walk = (d) => {
-    for (const name of readdirSync(d)) {
+    let real;
+    try { real = realpathSync(d); } catch { return; }
+    if (seenDirs.has(real)) return; // a mirror symlink dir resolves to an already-walked canonical
+    seenDirs.add(real);
+    let entries;
+    try { entries = readdirSync(d); } catch { return; }
+    for (const name of entries) {
       if (name === ".git" || name === "node_modules") continue;
       const abs = join(d, name);
       let st;
-      try { st = statSync(abs); } catch { continue; }
+      try { st = statSync(abs); } catch { continue; } // statSync follows symlinks (resolve mirrors)
       if (st.isDirectory()) walk(abs);
-      else if (/^SKILL\.md$/i.test(name)) out.push(dirname(abs));
+      else if (/^SKILL\.md$/i.test(name)) {
+        let fr;
+        try { fr = realpathSync(d); } catch { fr = d; }
+        if (!seenSkills.has(fr)) { seenSkills.add(fr); out.push({ abs: fr, rel: relative(realRoot, fr) }); }
+      }
     }
   };
   walk(dir);
   return out;
 }
 
-function isBlocked(skillDir) {
+// Returns the blocking findings as "rule:severity" strings ([] = not blocked). Blocked = what
+// `add --fail-on warning` gates on: any finding at warning/error across SKILL.md + bundled
+// scripts (counted directly — the health dim status reports error as "risk", which is lossy).
+function scanBlocking(skillDir) {
   let json;
   try {
     json = execFileSync("node", [BIN, "check", skillDir, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -67,19 +92,19 @@ function isBlocked(skillDir) {
     json = e.stdout || ""; // check exits nonzero on findings but still prints JSON
   }
   let j;
-  try { j = JSON.parse(json); } catch { return false; }
-  // Count findings directly (SKILL.md + bundled scripts + other bundled files), not the health
-  // dim status (whose vocabulary — ok/info/warn/risk — doesn't map cleanly). Blocked = what
-  // `add --fail-on warning` gates on: any finding at warning or error.
+  try { j = JSON.parse(json); } catch { return []; }
   const findings = [...(j.findings || [])];
   const scripts = Array.isArray(j.bundle?.scripts) ? j.bundle.scripts : [];
   for (const s of scripts) findings.push(...(s.findings || [])); // otherFiles is a count, not a list
-  return findings.some((f) => f.severity === "warning" || f.severity === "error");
+  return [...new Set(findings.filter((f) => f.severity === "warning" || f.severity === "error").map((f) => `${f.rule}:${f.severity}`))];
 }
 
+function main() {
 const rows = [];
 const regressions = [];
 const stale = [];
+const generated = []; // {key, findings} for every blocked skill (for --update-baseline)
+const scannedPrefixes = [];
 let totalSkills = 0, totalBlocked = 0;
 
 for (const repo of corpus.repos) {
@@ -87,13 +112,16 @@ for (const repo of corpus.repos) {
   const dir = ensureClone(repo);
   const skills = findSkills(dir);
   const prefix = repo.name.replace(/\//g, "_");
+  scannedPrefixes.push(prefix + "/");
   let blocked = 0;
   const blockedKeysThisRepo = new Set();
-  for (const s of skills) {
-    const key = `${prefix}/${relative(dir, s)}`;
-    if (isBlocked(s)) {
+  for (const sk of skills) {
+    const key = `${prefix}/${sk.rel}`;
+    const hits = scanBlocking(sk.abs);
+    if (hits.length) {
       blocked++;
       blockedKeysThisRepo.add(key);
+      generated.push({ key, findings: hits.join(",") });
       if (!baseline.has(key)) regressions.push(key);
     }
   }
@@ -113,6 +141,18 @@ for (const r of rows) console.log(r.name.padEnd(42), String(r.skills).padStart(7
 const pct = totalSkills ? (100 * totalBlocked) / totalSkills : 0;
 console.log(`\ntotal: ${totalBlocked}/${totalSkills} blocked (${pct.toFixed(2)}%)`);
 
+if (updateBaseline) {
+  // Regenerate the baseline from THIS run. Keep rows for repos not scanned here (safe for a
+  // filtered --update-baseline); replace rows for the repos that were scanned. Preserve reasons.
+  const kept = readFileSync(BASELINE, "utf8").split("\n").slice(1)
+    .filter((l) => l.trim() && !scannedPrefixes.some((p) => l.split("\t")[0].startsWith(p)));
+  const fresh = generated.map((g) => `${g.key}\t${g.findings}\t${baseline.get(g.key) || "unreviewed"}`);
+  const all = [...kept, ...fresh].sort();
+  writeFileSync(BASELINE, "skill\tfindings\treason\n" + all.join("\n") + "\n");
+  console.log(`\n✓ baseline regenerated: ${fresh.length} blocked in scanned repo(s), ${kept.length} kept from others → ${all.length} total rows.`);
+  process.exit(0);
+}
+
 // FAIL (blocks publish) ONLY on: per-skill regressions + hard-zero repos with any block.
 // REPORT-ONLY (never blocks publish): overall-% target (8.3% today — would block every publish
 // until Phase 0 reaches <1%), and stale baseline entries (an improvement — a nudge to tidy the
@@ -129,3 +169,7 @@ if (!filters.length) {
 
 if (fail) { console.log("\n✗ publish gate: fix regressions / hard-zero repos above."); process.exit(1); }
 console.log("\n✓ publish gate: no regressions; hard-zero repos clean. (overall-% + stale are report-only.)");
+}
+
+// Run the gate only when invoked directly; stays importable (findSkills) for tests.
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();

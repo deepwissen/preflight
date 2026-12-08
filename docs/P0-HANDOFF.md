@@ -114,16 +114,21 @@ entries (an improvement to tidy, not a failure). **anthropics/claude-plugins-off
 hard-zero (maxBlocked:0) target once Phase 0 lands** and its 8 are fixed (`hardZeroAfterPhase0`
 in the manifest).
 
-> **Full-run 151 reproduction (b8poesqfj, done): DID NOT reproduce cleanly — 8.78%, with 28
-> "regressions" all `alirezarezvani/.codex/skills/*`.** Root cause: `findSkills` walks *every*
-> `SKILL.md`, so it counts agent-MIRROR dirs (`.codex/skills/`, likely `.gemini/`, `.cursor/`)
-> that the baseline's canonical-`skills/` scan never included. It's a **discovery-scope
-> mismatch, not a detection diff** — the mirrored copies block for the same reasons as their
-> `skills/` originals.
-> **Fix BEFORE trusting the gate (next session, first thing):** either (a) scope `findSkills`
-> to canonical locations (`skills/`, `.claude/skills/`) and exclude agent-mirror dirs, or
-> (b) include them and re-baseline (with reasons). Until then the gate over-counts; the
-> hard-zero repos (anthropics/skills, superpowers) were unaffected (0/0).
+> **Gate discovery bug — FIXED by realpath-dedup (2026-12-07).** `findSkills` used `statSync`
+> (follows symlinks) with no loop/dup guard, so it re-walked agent-mirror dirs
+> (`.codex`/`.gemini`/`.hermes`/`.vibe`) and inflated alirezarezvani **502 → 2,175**. A first
+> "skip all symlinks" fix OVER-corrected — it dropped **67 real folders whose `SKILL.md` is a
+> symlink** to `commands/*.md` / `agents/*.md`; those are **distinct installable skills** (the
+> 67 `bundle-symlink` findings, FP class #1), not mirrors.
+>
+> **The original 151 was NOT inflated** — that scan never followed symlinked *folders* but did
+> read symlinked *files*. Correct fix: **dedup skill folders by realpath** — a symlinked mirror
+> folder resolves to its canonical path (counted once); a real folder with a symlinked
+> `SKILL.md` keeps its own realpath (kept, read through the link); don't skip symlinked files.
+> Verified: alirezarezvani **110/502**, and the **full run reproduces 151/1825 exactly** (0
+> regressions / 0 stale; 8.27% report-only). Baseline **unchanged at 151**. A `findSkills` unit
+> test (`test/corpus-gate.test.ts`) now guards the ruler (mirror-folder dedup + symlinked-SKILL.md
+> kept), and `vitest.config.ts` excludes `.corpus-cache/` from test discovery.
 
 ## Phase 0 gate — BUILT (`scripts/realworld-corpus.mjs`, `npm run qa:corpus`)
 Validated: anthropics/skills 20/0, obra/superpowers 15/0 (hard targets), K-Dense 177/**18** =
