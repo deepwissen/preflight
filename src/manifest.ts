@@ -189,6 +189,7 @@ export interface LocatedFinding {
   severity: Finding["severity"];
   message: string;
   line?: number;
+  confidence?: Finding["confidence"]; // missing = high (blocks); CLI-side rules can set it too
   accepted?: string; // reason, when a .preflight/accepted.json entry suppresses it from the gate
   acceptStale?: boolean; // an acceptance existed but the file changed — fires + "re-review"
 }
@@ -235,19 +236,19 @@ export function reportFindings(report: ManifestReport, accept?: AcceptCtx): Loca
     // SARIF consumers can tell personal skills from committed ones.
     const prefix = r.origin === "user" ? "~/.claude/" : "";
     for (const f of r.findings) {
-      out.push(annotate({ file: prefix + r.path, rule: f.rule, severity: f.severity, message: f.message, line: f.line }));
+      out.push(annotate({ file: prefix + r.path, rule: f.rule, severity: f.severity, message: f.message, line: f.line, confidence: f.confidence }));
     }
     const dir = dirname(r.path);
     for (const sc of r.bundle.scripts) {
       const uri = prefix + (dir === "." ? sc.path : `${dir}/${sc.path}`);
       for (const f of sc.findings) {
-        out.push(annotate({ file: uri, rule: f.rule, severity: f.severity, message: f.message, line: f.line }));
+        out.push(annotate({ file: uri, rule: f.rule, severity: f.severity, message: f.message, line: f.line, confidence: f.confidence }));
       }
     }
   }
   for (const c of report.contextFiles) {
     for (const f of c.findings) {
-      out.push(annotate({ file: c.path, rule: f.rule, severity: f.severity, message: f.message, line: f.line }));
+      out.push(annotate({ file: c.path, rule: f.rule, severity: f.severity, message: f.message, line: f.line, confidence: f.confidence }));
     }
   }
   out.push(...report.settingsRisks.map(annotate));
@@ -347,11 +348,17 @@ export function failThreshold(failOn: FailOn): number {
   return failOn === "any" ? 1 : failOn === "warning" ? 2 : 3;
 }
 
-/** Exit 1 when any finding meets/exceeds the --fail-on threshold, else 0. */
-export function exitForReport(report: ManifestReport, failOn: FailOn, accept?: AcceptCtx): number {
+/** Exit 1 when any BLOCKING finding meets/exceeds the --fail-on threshold, else 0.
+ *  A low-confidence finding is shown but does not block — unless `strict` (CI teams who want
+ *  every finding to gate). Missing confidence = high → always blocks. Accepted findings
+ *  (rule+file+hash match, not expired) never count toward the gate. */
+export function exitForReport(report: ManifestReport, failOn: FailOn, accept?: AcceptCtx, strict = false): number {
   const threshold = failThreshold(failOn);
-  // An accepted finding (rule+file+hash match, not expired) doesn't count toward the gate.
-  return reportFindings(report, accept).some((f) => !f.accepted && RANK[f.severity] >= threshold) ? 1 : 0;
+  return reportFindings(report, accept).some(
+    (f) => !f.accepted && RANK[f.severity] >= threshold && (strict || f.confidence !== "low")
+  )
+    ? 1
+    : 0;
 }
 
 /** Build the agent-skill manifest for a directory (optionally skipping dirs). */

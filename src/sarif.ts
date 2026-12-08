@@ -40,6 +40,9 @@ function findingsToSarif(findings: LocatedFinding[]): string {
           ruleId: f.rule,
           level: level(f.severity),
           message: { text: f.message },
+          // Detection confidence travels with the result so code-scanning consumers can see
+          // which findings the install gate treats as non-blocking (low). Default high.
+          properties: { confidence: f.confidence ?? "high" },
           locations: [
             {
               physicalLocation: {

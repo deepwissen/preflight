@@ -74,6 +74,16 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
      core **0.2.0** + publish, bump CLI dep `^0.2.0` → **0.6.3** + publish (your OTP).
      > Sequencing note: publish core 0.2.0 only *after* the CLI gate + corpus confirm the field
      > is sufficient — avoids a premature 0.2.0 needing a 0.2.1 follow-up.
+   - **(ii)+(iii) DONE & measured (local core 0.2.0):** CLI gate reads `confidence` through
+     `scan.ts`→`LocatedFinding`→`exitForReport`+SARIF; blocks only on non-low; `--strict` blocks
+     low too; terminal tags low `[won't block]`. **Corpus: 151 → 119 blocked (8.3% → 6.52%), 32
+     FPs removed, 0 regressions, hard-zero repos 0.** (32 < the ~46 keyword+entropy because ~14 of
+     those skills also carry a high-confidence block and correctly still block.) Suites unchanged:
+     CLI 163, incidents 18/43, fp062 15/18, core secrets 802. The CLI gate code builds against
+     core `SecretFinding.confidence` via a forward-compat cast so the branch stays green on the
+     still-`^0.1.38` dep (confidence dormant until the dep bumps). **(iv) release (your OTP):**
+     publish core 0.2.0 → CLI dep `^0.2.0` (drops the cast) → `0.6.3`; the baseline then trims to
+     ~119 (the 32 stale removed).
    - **High (blocks):** provider-format tokens (`ghp_`/`sk_live_`/`AKIA…` that aren't the
      documented example), private-key block with a real key body, `curl|sh`, reverse shell,
      and the existing `script-destructive`/`fetch-execute` (keep blocking).

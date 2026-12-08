@@ -219,6 +219,7 @@ function runManifest(argv: string[], out: (s: string) => void, err: (s: string) 
         global: { type: "boolean" },
         all: { type: "boolean" },
         "fail-on": { type: "string", default: "error" },
+        strict: { type: "boolean" }, // also block on low-confidence findings (CI teams who want it)
       },
     });
     values = parsed.values;
@@ -259,7 +260,7 @@ function runManifest(argv: string[], out: (s: string) => void, err: (s: string) 
     const notices = crossScopeNotices(values, projectRoot, report, "manifest");
     if (notices.length) out(notices.join("\n") + "\n");
   }
-  return exitForReport(report, failOn as FailOn, accept);
+  return exitForReport(report, failOn as FailOn, accept, values.strict === true);
 }
 
 function runCheck(argv: string[], out: (s: string) => void, err: (s: string) => void): number {
@@ -275,6 +276,7 @@ function runCheck(argv: string[], out: (s: string) => void, err: (s: string) => 
         global: { type: "boolean" },
         all: { type: "boolean" },
         "fail-on": { type: "string", default: "error" },
+        strict: { type: "boolean" }, // also block on low-confidence findings (CI teams who want it)
       },
     });
     values = parsed.values;
@@ -331,7 +333,7 @@ function runCheck(argv: string[], out: (s: string) => void, err: (s: string) => 
         ? renderCheckJson(row, accept)
         : renderCheck(row, accept)) + "\n"
   );
-  return exitForReport(report, failOn as FailOn, accept);
+  return exitForReport(report, failOn as FailOn, accept, values.strict === true);
 }
 
 function runList(argv: string[], out: (s: string) => void, err: (s: string) => void): number {
@@ -395,6 +397,7 @@ async function runAdd(
         only: { type: "string" },
         pick: { type: "string" },
         "fail-on": { type: "string", default: "warning" },
+        strict: { type: "boolean" }, // also block on low-confidence findings
       },
     });
     values = parsed.values;
@@ -539,7 +542,10 @@ async function runAdd(
       const a = acceptFor(item);
       return flatFindings(item.row).filter(({ file, finding }) => !a(file, finding.rule).accepted);
     };
-    const gated = selected.some((s) => liveFindings(s).some(({ finding }) => rankOf(finding.severity) >= threshold));
+    const strict = values.strict === true;
+    const blocks = (finding: { severity: string; confidence?: string }): boolean =>
+      rankOf(finding.severity) >= threshold && (strict || finding.confidence !== "low"); // low shown, not blocking
+    const gated = selected.some((s) => liveFindings(s).some(({ finding }) => blocks(finding)));
     const bad = selected.filter((s) => liveFindings(s).some(({ finding }) => finding.severity !== "info"));
     const badNames = bad.map((s) => s.name).join(", ");
     // Skills whose findings were fully cleared by an acceptance — reported, not hidden.

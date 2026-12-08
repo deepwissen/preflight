@@ -31,6 +31,12 @@ function acceptTag(a: { accepted?: string; acceptStale?: boolean }): string {
   return "";
 }
 
+/** Trailing tag for a low-confidence finding: shown, but the install gate won't block on it
+ *  (unless --strict). Carried in text so it survives NO_COLOR. Empty for high/medium/missing. */
+function confTag(f: { confidence?: string }): string {
+  return f.confidence === "low" ? dim(`  [low confidence — won't block]`) : "";
+}
+
 /** Dim a whole finding line when it's accepted (reviewed-OK) — never hidden, just quieted. */
 function softenAccepted(line: string, a: { accepted?: string }): string {
   return a.accepted ? dim(line) : line;
@@ -129,7 +135,7 @@ function contextSection(report: ManifestReport, accept?: AcceptCtx): string[] {
     L.push("", `  ${worst} ${c.path}   ~${tok(c.alwaysTokens)}t  (${c.kind})`);
     for (const f of c.findings) {
       const a = findingAcceptance(f.rule, c.path, accept);
-      L.push(softenAccepted(`     • [${f.severity}] ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`, a) + acceptTag(a));
+      L.push(softenAccepted(`     • [${f.severity}] ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`, a) + acceptTag(a) + confTag(f));
     }
   }
   return L;
@@ -153,7 +159,7 @@ function configSection(report: ManifestReport, accept?: AcceptCtx): string[] {
     L.push("", `  ${worst} ${file}`);
     for (const f of fs) {
       const a = findingAcceptance(f.rule, file, accept);
-      L.push(softenAccepted(`     • [${f.severity}] ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`, a) + acceptTag(a));
+      L.push(softenAccepted(`     • [${f.severity}] ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`, a) + acceptTag(a) + confTag(f));
     }
   }
   return L;
@@ -220,7 +226,8 @@ export function renderManifest(report: ManifestReport, accept?: AcceptCtx): stri
         const a = findingAcceptance(f.rule, locatedPath(r, file), accept);
         L.push(
           softenAccepted(`     • [${f.severity}] ${where}${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`, a) +
-            acceptTag(a)
+            acceptTag(a) +
+            confTag(f)
         );
       }
       L.push(`     → preflight check ${r.name ?? r.path}`);
@@ -315,7 +322,7 @@ export function renderPlugins(plugins: import("./plugins.js").PluginInfo[]): str
       L.push(`  ${p.errorCount ? "✗" : "⚠"} ${p.name}  (${p.source} · ${p.scopes.join("+") || "user"})${where}`);
       // show the real findings, not the info-level "runs hooks on …" transparency line
       for (const { file, finding: f } of p.findings.filter((x) => x.finding.severity !== "info")) {
-        L.push(`     • [${f.severity}] ${file}: ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`);
+        L.push(`     • [${f.severity}] ${file}: ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}` + confTag(f));
       }
     }
   }
@@ -430,7 +437,7 @@ export function renderCheck(row: SkillRow, accept?: AcceptCtx): string {
         softenAccepted(
           `  ${sev(f.severity, `${mark} [${f.severity}]`)} ${bold(f.rule)}${f.line ? `  (line ${f.line})` : ""}${where}`,
           a
-        ) + acceptTag(a)
+        ) + acceptTag(a) + confTag(f)
       );
       L.push(softenAccepted(`    ${cleanMsg(f.message)}`, a));
       if (f.suggestion) L.push(`    ${cyan(`→ ${f.suggestion}`)}`);
@@ -463,7 +470,7 @@ export function renderBlockedFindings(
         softenAccepted(
           `     ${sev(f.severity, `${mark} [${f.severity}]`)} ${where}: ${cleanMsg(f.message)}${f.line ? ` (line ${f.line})` : ""}`,
           a
-        ) + acceptTag(a)
+        ) + acceptTag(a) + confTag(f)
       );
     }
     const p = pathFor?.(r);

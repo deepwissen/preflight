@@ -17,7 +17,15 @@ export interface Finding {
   message: string;
   line?: number;
   suggestion?: string;
+  /** Detection confidence (from preflight-core). MISSING = treated as "high" (blocks), so an
+   *  un-migrated finding keeps blocking. Only "low" is non-blocking (unless `--strict`). */
+  confidence?: "high" | "medium" | "low";
 }
+
+// Forward-compat shim: read `confidence` off a core finding without requiring the field in the
+// installed @deepwissen/preflight-core types (it lands in >=0.2.0). Returns undefined on an
+// older core (→ treated as high). Drop the cast once the dependency floor is ^0.2.0.
+const conf = (f: unknown): Finding["confidence"] => (f as { confidence?: Finding["confidence"] }).confidence;
 
 function emptySnapshot(): ContextSnapshot {
   return {
@@ -71,6 +79,7 @@ export function scanSkill(path: string, content: string): Finding[] {
       message: f.description,
       line: f.lineNumber,
       suggestion: f.suggestion,
+      confidence: conf(f),
     });
   }
   for (const i of scanInstructionIntegrity(snap, {}).instructionFileIssues ?? []) {
@@ -125,7 +134,7 @@ export function scanInstruction(path: string, content: string): Finding[] {
 
   const out: Finding[] = [];
   for (const f of scanSecrets(snap, {}).secretFindings ?? []) {
-    out.push({ severity: f.severity, rule: f.ruleId, message: f.description, line: f.lineNumber, suggestion: f.suggestion });
+    out.push({ severity: f.severity, rule: f.ruleId, message: f.description, line: f.lineNumber, suggestion: f.suggestion, confidence: conf(f) });
   }
   for (const i of scanInstructionIntegrity(snap, {}).instructionFileIssues ?? []) {
     if (suppressed(i.lineNumber, i.issue)) continue;
@@ -211,6 +220,7 @@ export function scanCode(path: string, content: string, languageId: string): Fin
       message: f.description,
       line: f.lineNumber,
       suggestion: f.suggestion,
+      confidence: conf(f),
     });
   }
   for (const w of detectTraps(snap, {}).wastePatterns ?? []) {
@@ -277,7 +287,7 @@ export function scanMcpConfig(path: string, content: string): Finding[] {
 
   const out: Finding[] = [];
   for (const f of scanSecrets(snap, {}).secretFindings ?? []) {
-    out.push({ severity: f.severity, rule: f.ruleId, message: f.description, line: f.lineNumber, suggestion: f.suggestion });
+    out.push({ severity: f.severity, rule: f.ruleId, message: f.description, line: f.lineNumber, suggestion: f.suggestion, confidence: conf(f) });
   }
   for (const i of scanMcpConfigs(snap, {}).instructionFileIssues ?? []) {
     out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion });

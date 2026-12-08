@@ -96,7 +96,14 @@ function scanBlocking(skillDir) {
   const findings = [...(j.findings || [])];
   const scripts = Array.isArray(j.bundle?.scripts) ? j.bundle.scripts : [];
   for (const s of scripts) findings.push(...(s.findings || [])); // otherFiles is a count, not a list
-  return [...new Set(findings.filter((f) => f.severity === "warning" || f.severity === "error").map((f) => `${f.rule}:${f.severity}`))];
+  // Mirror the real `add` gate: a finding blocks only if it's warning/error AND not low-confidence.
+  return [
+    ...new Set(
+      findings
+        .filter((f) => (f.severity === "warning" || f.severity === "error") && f.confidence !== "low")
+        .map((f) => `${f.rule}:${f.severity}`)
+    ),
+  ];
 }
 
 function main() {
