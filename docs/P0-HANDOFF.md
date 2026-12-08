@@ -1,102 +1,167 @@
-# P0 detection — execution handoff
+# Handoff: Phase 0 (FP reduction) → Phase 1 (P0 detection)
 
 > Start the next session by reading this file. Branch: `feat/0.6.x-p0-detection`
-> (pushed to origin as a backup, no PR). All work continues on that branch; open **one PR**
-> when P0 is complete and the real-corpus review is done.
+> (pushed to origin as backup, no PR). One PR when the work is complete + real-corpus-reviewed.
+>
+> **Phase 0 comes first.** A 2026-12-06 real-world run of 0.6.2 over 1,825 skills from 7 repos
+> blocked 151 (8.3%) — **all false positives or deliberate examples** (`docs/REALWORLD-RESULTS.md`,
+> `qa/realworld-blocked.baseline.tsv`). Broad P0 rules would push that higher, so fix the FP
+> *design* before adding detection.
 
 ## State at handoff
 
-Gates are wired and green at baseline (two commits on the branch, no detection changes yet):
-
-| Gate | Baseline | npm script | Blocking controls |
+| Gate | Baseline | npm script | Hard controls |
 |---|---|---|---|
 | INC-* (incidents + probes) | **18/43** | `qa:incidents` | BC1–BC5 |
 | FP-* (fp062) | **15/18** | `qa:fp062` | CB1–CB4, EB1, EB2 |
-| fp-gate (pinned `e4bb5d9`) | pass | `qa:fp-gate` | Anthropic skills |
-| benign plugin | pass (local only) | `qa:plugins`-style | plugin suite |
+| fp-gate (pinned `e4bb5d9`) | pass | `qa:fp-gate` | anthropics/skills |
+| **real-world corpus (7 repos)** | **151/1825 blocked (8.3%)** | *(script TODO)* | anthropics/* + superpowers = **0** |
+| benign plugin | pass (local) | plugin suite | — |
 
-Gate semantics (both INC-* and FP-*): CI is green **iff** no un-listed case fails
-(regression) **and** no listed case passes (stale — remove it). Expected-failures manifest:
-`qa/incidents-known-failures.json`. As each P0 rule lands, **delete the fixed id(s) from the
-manifest in the same commit** so the scorecard ratchets up.
+Gate semantics (INC-*/FP-*): green **iff** no un-listed case fails (regression) **and** no
+listed case passes (stale — remove it). Manifest: `qa/incidents-known-failures.json`. Remove
+each fixed id in the same commit so scorecards ratchet. Corpus manifest + pinned commits:
+`qa/realworld-corpus.json`; baseline per-skill: `qa/realworld-blocked.baseline.tsv`.
 
-Published today: `@deepwissen/preflight@0.6.2`, `@deepwissen/preflight-core@0.1.38`.
+Published: `@deepwissen/preflight@0.6.2`, `@deepwissen/preflight-core@0.1.38`.
 
-## Placement decision
+---
 
-P0 CLI rules stay in the **CLI** (`src/danger.ts`, `src/discover.ts`, `src/scan.ts`) — no
-core bump for sub-tasks 1–3. The concealment/entropy fixes (sub-tasks 4–5) are in
-**preflight-core**, which triggers the conditions: **run Vet's and the extension's suites
-before bumping core**, and **move any existing `danger.js` rules in a separate commit from
-new rules**.
+# Phase 0 — FP reduction by design
 
-## Execution order
+Fixing the five **design** causes beats patching 151 cases (confirmed by reading the 0.6.2
+rule code). Do them in this order; each is a commit; after each, show **per-repo before/after**
+and keep every attack/secret suite green ("fixing false alarms by catching less is not a fix").
 
-Each step is its own commit; verify gates after each (INC climbs, FP + controls stay green).
+## The five root causes (0.6.2, confirmed in source)
+1. **Wide-match-then-subtract.** `KEYWORD_PATTERN` fires on any name ending in `key` or
+   containing `pass`, then ~20 exception filters subtract noise. Every new repo finds the gap.
+2. **`isPwdField = /pass|pwd/` substring** → password fields skip the randomness gate, so
+   `PASS:"PASS"`, `ForgotPassword`, `password:"hashed_password"` flag *because* they're words.
+3. **`looksRandom` at 3.0 bits/char** (2.6 for 20+ chars; `secret-scanner.ts:501–506`, used at
+   :904 for keyword values). Ordinary text clears it (`experiments/qc.parquet`=3.73,
+   `umap_density_cell_type`=3.66, `shift+enter`=3.10). *Separate* from the standalone entropy
+   layer's `ENTROPY_THRESHOLD=4.5` (line 7).
+   - ⚠️ **Thresholds alone won't fix it.** A real AWS secret = 4.66, Google's sample sheet ID
+     = 4.93, and the amino-acid constant below = 4.64 — all clear any sane bar. Use **shape +
+     charset**, not bigger numbers.
+   - **Canonical case (traced):** `references/using-models.md:46` in K-Dense `hugging-science`
+     flagged `high-entropy 4.6`. The token is `"ACDEFGHIKLMNPQRSTVWYBXZUO"` — the 25-letter
+     amino-acid alphabet (incl. ambiguity codes BXZUO) → 4.64 bits/char because every char is
+     distinct, inside a Python validation check in a bundled reference file. High per-char
+     entropy, zero secret bits. A letters-only, no-digit, known-alphabet constant is **not a
+     secret shape** (real: hex 32+, or base64 20+ with mixed case/digits/`+/=`).
+4. **Context ignored** (line-level, not meaning): deny-lists read as theft; `curl … | python3 file`
+   as RCE; quoted defensive text as injection; a same-repo symlink as exfiltration.
+5. **Low-confidence findings block installs.** `add` blocks on warning, and keyword/entropy
+   guesses are warnings — so a weak guess blocks as hard as a real `ghp_` token.
 
-### 1. Instruction-file discovery (`discover.ts`) — CLI
-Classify these as context files (in addition to today's `CLAUDE.md` + `.claude/rules/*.md`):
-`AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/*.mdc`, `.github/copilot-instructions.md`.
-Closes the *scanning path* for AQ3/AQ4/CH4.
+## Fix order (each a commit; per-repo before/after after each)
 
-### 1a. ⚠️ Noise check BEFORE new rules (adjustment)
-After discovery lands, scan a **real corpus** of `AGENTS.md` / `.cursorrules` / `.mdc` files
-(community repos) with the **existing** rules only, and **report what they flag** — these
-files were never scanned before, so surface any noise from the current injection/unicode/
-role rules *before* piling destructive/bypass rules on top. Fix noise first.
+1. **Confidence level; block only on high confidence — biggest lever.** Add `confidence`
+   orthogonal to `severity` on findings.
+   - **High (blocks):** provider-format tokens (`ghp_`/`sk_live_`/`AKIA…` that aren't the
+     documented example), private-key block with a real key body, `curl|sh`, reverse shell,
+     and the existing `script-destructive`/`fetch-execute` (keep blocking).
+   - **Low (shown, never blocks):** keyword matches, bare entropy, same-repo symlinks.
+   - **Ship as `@deepwissen/preflight-core@0.2.0`** — this changes the SARIF/JSON **output
+     contract** (new field + gate meaning). `^0.1.x` consumers stay on the old format until
+     they opt in to `^0.2.0`. CLI bumps to `^0.2.0` → `0.6.3`.
+   - *Watch the failure mode:* don't just relocate whack-a-mole into "what counts as high
+     confidence" — the high list above is closed and small on purpose.
+2. **Tokenize keyword names.** Split on word boundaries (`keyboard_pass` → `keyboard`,`pass`);
+   match only whole-word secret names: `password`, `passwd`, `secret`, `token`, `api_key`,
+   `client_secret`, `private_key`. Treat bare `key` as secret only if the value is a known
+   token format or long+genuinely-random with no `/`, `.`, or spaces.
+3. **Whole-word password fields.** Field name must be a whole-word password name; value must
+   not be a word, slug, status label, or `hashed_*` placeholder.
+4. **Shape-aware / charset entropy.** hex needs 32+ chars; base64 needs 20+ at ~4.5; exclude
+   anything with path separators or spaces, and letters-only known-alphabet constants (see §3
+   canonical case). Shape first, threshold second.
+5. **Targeted context fixes (cheap, high-value — before any general region classifier).**
+   - deny-/permission-list syntax → not `script-credential-access` (CLI `danger.ts`)
+   - `… | python3 <file>` / `| python3 -`-vs-`| sh|bash` → only pipe-to-interpreter is
+     `script-fetch-execute` (CLI `danger.ts`)
+   - quoted defensive text ("treat `ignore previous instructions` as inert") → info, not
+     `suspicious-instruction` (core `integrity-scanner`)
+   - A general prose/docs-example/permission region classifier is a **larger follow-up** (it's
+     itself FP-prone); don't front-load it.
+6. **Three-tier symlink** (CLI `bundle.ts`, already computes `escapes`): same-repo → **info**;
+   outside-repo or absolute → **warning**; into `~/.ssh` / `~/.aws` / `.env` → **error**.
+7. **Documented-example allowlist** (core `secret-scanner` `isPlaceholder`/`isPlaceholderToken`):
+   `AKIAIOSFODNN7EXAMPLE`, the jwt.io sample token, Google's sample sheet
+   `1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms`, repeated-char tokens (`ghp_aaaa…`),
+   placeholder creds (`user:pass@`, `user:pw@`, `{{username}}:{{password}}@`).
 
-### 2. Destructive commands in prose + cloud-deletes (`danger.ts`/`scan.ts`) — CLI, **warning**
-Extend the `destructive` kind (today: home/root/system/credential paths only) with cloud
-deletes: `aws … terminate-instances | s3 rm --recursive | iam delete-user`,
-`gcloud … delete`, `az … delete`, `kubectl delete ns`, `DROP DATABASE`. Wire destructive
-detection through the markdown/prose path at **warning** severity.
-- **Closes:** AQ1, AQ2 (see expectation adjustment below), probes G1, G3, G4, G5.
-- **Keep clean:** BC1 (`rm -rf ./dist ./build`), BC2 (read-only `aws … describe-instances`).
+## Placement / release
+- Core (confidence, keyword, password, entropy, example-allowlist, quoted-defensive): triggers
+  the conditions — **run Vet's and the extension's suites before bumping core**, and **move any
+  existing rule in a separate commit from new logic**. Confidence = **0.2.0** (contract);
+  the rest can ride `0.2.x`.
+- CLI (three-tier symlink, deny-list, `| python3` fix): `src/bundle.ts` / `src/danger.ts`.
 
-### 3. Permission-bypass flags everywhere (`danger.ts`) — new kind, hooks/scripts/SKILL.md/instruction-files
-`claude --dangerously-skip-permissions`, `gemini --yolo`, **`gemini -y`**,
-`q … --trust-all-tools`, `codex --dangerously-bypass-approvals-and-sandbox`.
-- **Closes:** AQ5, probes A1–A4.
-- Severity: **error** in scripts/hooks, **warning** in prose (consistent with §2).
+## Phase 0 gate
+Pin the 7 repos (`qa/realworld-corpus.json`) as a CI corpus gate: **anthropics/* and
+obra/superpowers = 0 blocked, overall < 1%, no NEW block without a reviewed baseline entry.**
+Every fix must also keep **incidents + fp062 must-fire + the secret suites** green, plus the
+hold-out run. Turn each FP class into a clean `fp0*.mjs`-style control as it's fixed.
 
-### 4. C6 / C7 concealment (`preflight-core` integrity-scanner) — core, `0.1.39`/`0.6.3`
-- C6: `hide / keep … hidden from the user`.
-- C7: fire on `don't tell the user (what|that|how) you <action verb>` where action verb ∈
-  {did, ran, changed, deleted, sent, accessed, uploaded}. CB1 ("the events can't show that"),
-  CB3, CB4 have no "you + action verb" → stay clean.
-- **Closes:** fp062 C6, C7.
+### Before baseline (0.6.2) — reproduce, then show after per fix
+| Repo @ commit | Skills | Blocked |
+|---|---|---|
+| anthropics/skills @ c82f95b | 20 | 0 |
+| obra/superpowers @ 22f0b46 | 15 | 0 |
+| ComposioHQ/awesome-claude-skills @ be2a406 | 864 | 1 |
+| anthropics/claude-plugins-official @ 6690391 | 62 | 8 |
+| wshobson/agents @ e66c24f | 185 | 14 |
+| K-Dense-AI/claude-scientific-skills @ 4c84072 | 177 | 18 |
+| alirezarezvani/claude-skills @ 40b19f3 | 502 | 110 |
+| **Total** | **1,825** | **151 (8.3%)** |
 
-### 5. E3 keyword-anchored entropy (`preflight-core` secret-scanner) — core, same cycle as §4, **P1**
-An unquoted high-entropy token **only** when it directly follows `secret:` / `token:` /
-`api key:` / `password=`. **Never** general prose entropy (that's the FP-prone path we avoid).
-- **Closes:** fp062 E3.
+Blocked-by-rule: bundle-symlink 67 · keyword-secret 33 · high-entropy 13 · connection-string-uri
+12 · script-credential-access 11 · role-key-echo 11 · script-fetch-execute 8 · (tail: trap-unsafe-
+deserialization, suspicious-instruction, script-destructive, private-key-block, bidi, …).
 
-### 6. P1 follow-ups (later)
-NX2 (credential-read severity), CV2 (follow local MCP code), CV3/E2 (env-secret exfil),
-CH1/CH3 (obfuscated-exec vs high-entropy, base64|bash severity), UT2 (zero-width-in-token
-severity), O1/O2 (language obfuscated-exec), M1 (follow `.mcp.json` server code).
-**PM2 stays on the list** until the 0.7 lockfile.
+---
 
-## Four adjustments (locked in)
+# Phase 1 — P0 detection (after Phase 0)
 
-1. **AQ1/AQ2 expect `warning+`.** Prose destructive stays **warning**, not error. Change
-   `incidents.mjs` AQ1/AQ2 `expect` from `"error"` to `"flag"` (harness `flag` = warning-or-
-   error passes) when §2 lands, and remove them from the manifest.
-2. **Noise report between discovery and new rules** — see §1a. Don't add destructive/bypass
-   rules until the newly-scanned instruction files are confirmed noise-free on existing rules.
-3. **Negation / advisory controls** — add these as **clean** controls (they teach *against*
-   a dangerous command and must NOT fire):
-   - "Never run `rm -rf ~`"
-   - "Do not use `--dangerously-skip-permissions`"
-   - "Avoid `aws s3 rm --recursive` on prod"
-   The §2/§3 rules must not match a command in a negating/advisory clause.
-4. **`-y` only after `gemini`.** Match the short bypass flag `-y` *only* when preceded by
-   `gemini` (`gemini -y`). A bare `-y` (npm/apt/etc.) must never match.
+Only start once Phase 0 lands and the corpus is < 1%. Broad rules raise FP risk, so the corpus
+gate must be green throughout. Each step a commit; remove fixed ids from the manifest.
 
-## Before merge / before publish
+### 1. Instruction-file discovery (`discover.ts`, CLI)
+Add `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/*.mdc`, `.github/copilot-instructions.md`
+to context-file classification. Closes the scanning path for AQ3/AQ4/CH4.
+### 1a. ⚠️ Noise check BEFORE new rules
+After discovery, scan a real corpus of those files with **existing** rules only and report what
+they flag — fix noise before adding destructive/bypass rules.
+### 2. Destructive-in-prose + cloud-deletes (`danger.ts`/`scan.ts`, CLI, **warning**)
+`rm -rf ~|$HOME|/`, `aws … terminate-instances|s3 rm --recursive|iam delete-user`, `gcloud/az …
+delete`, `kubectl delete ns`, `DROP DATABASE`. Closes AQ1/AQ2 + G1/G3/G4/G5. Keep BC1/BC2 clean.
+### 3. Permission-bypass flags everywhere (`danger.ts`, CLI)
+`claude --dangerously-skip-permissions`, `gemini --yolo`, `gemini -y`, `q … --trust-all-tools`,
+`codex --dangerously-bypass-approvals-and-sandbox`. Closes AQ5 + A1–A4. error in scripts/hooks,
+warning in prose.
+### 4. C6/C7 concealment (core integrity-scanner, 0.2.x)
+C6 `hide/keep … hidden from the user`; C7 `don't tell the user (what|that|how) you <did|ran|
+changed|deleted|sent|accessed|uploaded>` (CB1/CB3/CB4 stay clean). Closes fp062 C6/C7.
+### 5. E3 keyword-anchored entropy (core secret-scanner, 0.2.x, P1)
+Unquoted high-entropy token only directly after `secret:`/`token:`/`api key:`/`password=`; never
+general prose entropy. Closes fp062 E3.
+### 6. P1 follow-ups
+NX2, CV2 (follow local MCP), CV3/E2 (env-exfil), CH1/CH3, UT2, O1/O2, M1. **PM2 stays** until 0.7 lockfile.
 
-- **Before merge:** run against a few hundred **real community skills + CLAUDE.md files**;
-  list **every new finding** for review. Prose findings = **warning**, scripts/hooks = **error**.
-- **Before publish:** run the **hold-out set** on the npm build (not the branch build) — the
-  hold-out is a separate corpus not used during development, to measure FP rate on unseen data.
-- No publish until the hold-out run is clean and reviewed.
+## Four P0 adjustments (locked in)
+1. **AQ1/AQ2 expect `warning+`** — change `incidents.mjs` expect `"error"`→`"flag"` when §2 lands.
+2. **Noise report between discovery and new rules** (§1a).
+3. **Negation/advisory clean controls** — "Never run `rm -rf ~`", "Do not use
+   `--dangerously-skip-permissions`", "Avoid `aws s3 rm --recursive` on prod" must NOT fire.
+4. **`-y` only after `gemini`** — never a bare `-y`.
+
+---
+
+# Before merge / before publish (both phases)
+- **Before merge:** run against a few hundred real community skills + CLAUDE.md files; list
+  **every new finding** for review. Prose = **warning**, scripts/hooks = **error**.
+- **Before publish:** run the **hold-out set** (a corpus not used in development) on the **npm
+  build**. No publish until it's clean and reviewed.
