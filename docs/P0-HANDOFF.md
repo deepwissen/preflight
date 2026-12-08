@@ -110,6 +110,18 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
      (noise + `--strict` blocks), confirmed on the FP cases. Guardrail corpus run: 119/1825, 0 regressions, hard-zero 0 — confirmed (blocked unchanged).
 3. **Whole-word password fields.** Field name must be a whole-word password name; value must
    not be a word, slug, status label, or `hashed_*` placeholder.
+   - **DONE** — core branch `feat/0.2.0-confidence`: new value guard
+     `isSelfReferentialFieldValue(keyName, value)` in the keyword gauntlet. Password/secret
+     fields are otherwise exempt from the word/echo guards (a real password can be a weak word),
+     so a value that spells out the field's OWN name slipped through. Reject when the normalized
+     value contains the normalized key AND has no digit (a digit ⇒ token-shaped, not a label):
+     closes `ForgotPassword="forgot-password"`, `password:"hashed_password"`, `reset_password`,
+     `token:"your_api_token"`. Deliberately narrow — a value that merely contains a generic
+     credential word unrelated to the field still fires (`jwt_secret:"my-super-secret-key"` has no
+     `jwtsecret` substring; `password:"hunter2"` has a digit). **+2 core tests; 804 core, CLI 166,
+     fp062 15/18, incidents 18/43 unchanged. Corpus: 119/1825, 0 regressions, hard-zero 0**
+     (blocked unchanged — keyword-secret is already low-confidence from fix #1; #3's win is
+     removing the false keyword findings / `--strict` blocks).
 4. **Shape-aware / charset entropy.** hex needs 32+ chars; base64 needs 20+ at ~4.5; exclude
    anything with path separators or spaces. Shape first, threshold second.
    - ⚠️ **Do NOT exempt "letters-only / no digits"** — base32 2FA seeds and mixed-case random
