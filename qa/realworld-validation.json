@@ -1,0 +1,9 @@
+{
+  "_doc": "HELD-OUT validation set — repos Phase 0 was NEVER tuned on. Run report-only: `node scripts/realworld-corpus.mjs --manifest qa/realworld-validation.json`. This set MUST NEVER be tuned against (no fixes validated/optimized here, no ratcheting baseline) — its only job is to detect overfitting and drift on unseen data. `referenceBlocked` is the measured 0.7.0 / core-0.2.0 count (2026-12-08); a later build blocking MORE than reference on these repos is a drift signal to investigate, not an automatic failure. Pinned commits taken from RELEASE-CHECK-0.7.0.md. For context, 0.6.2 blocked these at ~13.7% overall vs 0.7.0 at ~8.5% (−38%, 0 newly blocked skills).",
+  "repos": [
+    { "name": "microsoft/skills", "url": "https://github.com/microsoft/skills", "commit": "97ff865", "skills": 216, "baseline062Blocked": 36, "referenceBlocked": 9 },
+    { "name": "openai/skills", "url": "https://github.com/openai/skills", "commit": "49f948f", "skills": 44, "baseline062Blocked": 9, "referenceBlocked": 3 },
+    { "name": "trailofbits/skills", "url": "https://github.com/trailofbits/skills", "commit": "149d7b2", "skills": 99, "baseline062Blocked": 18, "referenceBlocked": 17 },
+    { "name": "huggingface/skills", "url": "https://github.com/huggingface/skills", "commit": "8ab9f63", "skills": 18, "baseline062Blocked": 5, "referenceBlocked": 4 }
+  ]
+}

@@ -17,19 +17,28 @@ import { dirname, join, relative } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..");
 const BIN = join(repoRoot, "dist", "bin.js");
-const corpus = JSON.parse(readFileSync(join(repoRoot, "qa", "realworld-corpus.json"), "utf8"));
 const cacheRoot = join(repoRoot, ".corpus-cache");
-const BASELINE = join(repoRoot, "qa", "realworld-blocked.baseline.tsv");
 const args = process.argv.slice(2);
 const updateBaseline = args.includes("--update-baseline"); // regenerate the baseline from this run
-const filters = args.filter((a) => !a.startsWith("--")); // repo-name substrings
+// `--manifest <path>` runs a DIFFERENT repo set in VALIDATION mode: report-only (per-repo blocked
+// vs the recorded reference), never a publish gate and never ratcheted. Used for the held-out set
+// (qa/realworld-validation.json) that must NEVER be tuned against — see its _doc.
+const manifestIdx = args.indexOf("--manifest");
+const validationMode = manifestIdx >= 0;
+const manifestPath = validationMode ? args[manifestIdx + 1] : join(repoRoot, "qa", "realworld-corpus.json");
+const corpus = JSON.parse(readFileSync(manifestPath, "utf8"));
+const BASELINE = join(repoRoot, "qa", "realworld-blocked.baseline.tsv");
+// positional repo-name filters — exclude flags AND the --manifest value
+const filters = args.filter((a, idx) => !a.startsWith("--") && idx !== manifestIdx + 1);
 
-// baseline: skill-key -> reason (preserved when regenerating)
+// baseline: skill-key -> reason (preserved when regenerating). Not used in validation mode.
 const baseline = new Map();
-for (const line of readFileSync(BASELINE, "utf8").split("\n").slice(1)) {
-  if (!line.trim()) continue;
-  const [skill, , reason] = line.split("\t");
-  if (skill?.trim()) baseline.set(skill.trim(), (reason || "unreviewed").trim() || "unreviewed");
+if (!validationMode) {
+  for (const line of readFileSync(BASELINE, "utf8").split("\n").slice(1)) {
+    if (!line.trim()) continue;
+    const [skill, , reason] = line.split("\t");
+    if (skill?.trim()) baseline.set(skill.trim(), (reason || "unreviewed").trim() || "unreviewed");
+  }
 }
 
 function ensureClone(repo) {
@@ -106,7 +115,31 @@ function scanBlocking(skillDir) {
   ];
 }
 
+// VALIDATION mode: a held-out repo set, report-only. Prints per-repo blocked vs the recorded
+// `referenceBlocked` and flags DRIFT (a nudge to look, not a gate) — never fails, never ratchets.
+function runValidation() {
+  console.log(`\n═══ held-out validation set (report-only) — ${manifestPath} ═══`);
+  console.log("repo".padEnd(42), "skills".padStart(7), "blocked".padStart(8), "reference".padStart(10), "drift".padStart(7));
+  let totalSkills = 0, totalBlocked = 0, totalRef = 0;
+  for (const repo of corpus.repos) {
+    if (filters.length && !filters.some((f) => repo.name.includes(f))) continue;
+    const dir = ensureClone(repo);
+    const skills = findSkills(dir);
+    let blocked = 0;
+    for (const sk of skills) if (scanBlocking(sk.abs).length) blocked++;
+    const ref = repo.referenceBlocked ?? 0;
+    const drift = blocked - ref;
+    totalSkills += skills.length; totalBlocked += blocked; totalRef += ref;
+    console.log(repo.name.padEnd(42), String(skills.length).padStart(7), String(blocked).padStart(8), String(ref).padStart(10), (drift > 0 ? `+${drift}` : `${drift}`).padStart(7), drift > 0 ? "  ⚠ more blocked than reference" : "");
+  }
+  const pct = totalSkills ? (100 * totalBlocked) / totalSkills : 0;
+  console.log(`\ntotal: ${totalBlocked}/${totalSkills} blocked (${pct.toFixed(2)}%), reference ${totalRef}`);
+  console.log("\nℹ validation is REPORT-ONLY and must never be tuned against — it only detects drift. Exit 0.");
+  process.exit(0);
+}
+
 function main() {
+if (validationMode) return runValidation();
 const rows = [];
 const regressions = [];
 const stale = [];
