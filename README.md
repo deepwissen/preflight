@@ -34,6 +34,21 @@ preflight manifest --fail-on warning   # exit 1 on warning or worse
 Exit code is `0` clean, `1` if any finding meets the `--fail-on` threshold
 (`error` by default; `warning` or `any` to be stricter) — so it doubles as a CI gate.
 
+#### Confidence & `--strict`
+
+Findings carry a **confidence** level (in JSON/SARIF as `properties.confidence`). Heuristic
+guesses — the keyword and entropy secret matches, which have a known false-positive tail — are
+**low confidence**: they are always *shown* (and tagged `[low confidence — won't block]` in the
+terminal) but do **not** block the gate or `add`. Precise matches — provider-format tokens
+(`ghp_…`, `AKIA…`), private keys, dangerous commands — are high confidence and block as before.
+
+Pass **`--strict`** to also block on low-confidence findings, for CI teams that want the stricter
+posture:
+
+```bash
+preflight manifest --fail-on warning --strict   # low-confidence guesses block too
+```
+
 ### Collisions & ambiguity
 
 `manifest` also reports **conflicts** between skills:

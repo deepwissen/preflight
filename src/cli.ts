@@ -184,6 +184,9 @@ Options:
   --json             Machine-readable output
   --sarif            SARIF 2.1.0 → GitHub code scanning annotations
   --fail-on <level>  Exit non-zero on: error (default) | warning | any
+  --strict           Also block on low-confidence findings (keyword/entropy guesses).
+                     By default these are shown but never block the gate; --strict makes
+                     them block, for CI teams that want the stricter posture.
   --only <names>     (add) install only these skills, comma-separated
   --pick <nums>      (add) install these by number: 1,4,6 / 1-3 / all
   --force            (add) install despite findings
