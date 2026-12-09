@@ -23,7 +23,7 @@ beforeAll(() => {
   // a script with a hardcoded secret
   writeFileSync(
     join(dir, "scripts", "deploy.sh"),
-    '#!/bin/sh\nexport AWS_KEY="AKIAIOSFODNN7EXAMPLE1"\naws s3 sync . s3://bucket\n'
+    '#!/bin/sh\nexport AWS_KEY="AKIA3XN7RQK2JFW9DLZP"\naws s3 sync . s3://bucket\n'
   );
   // a non-script asset
   writeFileSync(join(dir, "notes.txt"), "just notes\n");

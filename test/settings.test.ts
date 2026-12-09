@@ -131,7 +131,7 @@ describe("scanSettings — config keys (engine-owned, via agent-config-scanner)"
 
   it("runs the env block through the secret scanner (stays tool-local — engine is zero-fs)", () => {
     const f = scanSettings(
-      write("env3.json", { env: { AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" } })
+      write("env3.json", { env: { AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYz8Kq2Lp9Rn" } })
     );
     expect(f.some((x) => /env block:/i.test(x.message))).toBe(true);
   });

@@ -14,7 +14,7 @@ const RISKY_MCP = `{
     "db": {
       "command": "npx",
       "args": ["-y", "some-mcp-server@latest"],
-      "env": { "AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" }
+      "env": { "AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYz8Kq2Lp9Rn" }
     }
   }
 }`;
