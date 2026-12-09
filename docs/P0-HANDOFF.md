@@ -186,6 +186,29 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
    `AKIAIOSFODNN7EXAMPLE`, the jwt.io sample token, Google's sample sheet
    `1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms`, repeated-char tokens (`ghp_aaaa…`),
    placeholder creds (`user:pass@`, `user:pw@`, `{{username}}:{{password}}@`).
+   - **DONE** — core branch `feat/0.2.0-confidence`: `isDocumentedExample(value)` + `KNOWN_EXAMPLE_SECRETS`
+     (Google sample sheet id, AWS docs secret `wJalr…EXAMPLEKEY`); shape rules for AWS access keys
+     ending `EXAMPLE` and jwt.io sample payloads (`…eyJzdWIiOiIxMjM0NTY3ODkw…`). Wired into Layer 1
+     (provider) and `isPlaceholder` (so keyword/entropy skip them too). `isPlaceholderToken` gained a
+     repeated-char-body rule (`ghp_aaaa…`). Connection strings: `connStringPassword` generalizes the
+     placeholder/interpolation skip to EVERY form (`connection-string-uri`/`-jdbc`/`-dotnet`), not just
+     `url-embedded-credentials` — closes `postgres://user:pass@`. **`localhost` deliberately still
+     fires** (CredData control, per the DOC_HOST comment).
+   - **Test-fixture cleanup (important):** many existing positive controls used the *doc examples
+     themselves* as stand-ins for real secrets (`AKIAIOSFODNN7EXAMPLE1`, `wJalr…EXAMPLEKEY`,
+     `A.repeat(n)` filler bodies, `user:pass@`). Those were replaced with realistic random values
+     (+ a non-repeating `A()` generator) so the detection controls stay honest; fix #7's allowlist
+     gets its own positive/negative tests. **813 core (+2), CLI 168; fp062 15/18, incidents 18/43
+     unchanged. Corpus: 45 → 37 blocked (2.47% → 2.03%), 8 doc-example blocks cleared, 0
+     regressions, hard-zero 0.**
+
+## Phase 0 result (all 7 fixes landed)
+**151 → 37 blocked (8.3% → 2.03%)** across the 7-repo / 1,825-skill corpus, **0 regressions**, the
+hard-zero repos (anthropics/skills, obra/superpowers) at 0 throughout. 114 baseline rows are now
+stale (the cleared FPs) — regenerate `qa/realworld-blocked.baseline.tsv` with `--update-baseline`
+as part of the release so the gate ratchets to 37. The remaining 37 are the deferred general-prose/
+docs-example class (security-auditor attack tables, real `curl|bash` install docs) + a tail of
+role-key-echo / connection-string cases — a Phase-1 follow-up, NOT regressions.
 
 ## Placement / release
 - Core (confidence, keyword, password, entropy, example-allowlist, quoted-defensive): triggers
