@@ -11,14 +11,26 @@ import type { Finding } from "./scan.js";
  * must NOT fire — only genuine multi-signal attacks do.
  */
 
+// Pipe-to-interpreter tail shared by both fetch-execute patterns. A SHELL (sh/bash/zsh)
+// always executes piped stdin, so `| sh` is always RCE. A LANGUAGE RUNTIME only runs the
+// pipe as code when it has no script source — bare `| python3`, `| node`, or `| python3 -`
+// (stdin-as-script). `| python3 -m json.tool`, `| python3 app.py`, `| node server.js` run a
+// module/file and treat the pipe as *data* — not RCE (e.g. `curl … | python3 -m json.tool`
+// pretty-prints JSON). The lang branch therefore requires end-of-command after the runtime.
+const PIPE_TO_EXEC = String.raw`\|\s*(?:sudo\s+)?(?:(?:sh|bash|zsh)\b|(?:python3?|node|deno)(?:\s+-)?\s*(?=$|[|&;\n]))`;
 // Simple, unambiguous text-level patterns.
-const FETCH_EXECUTE = /\b(?:curl|wget|fetch)\b[^|&;]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node|deno)\b|\beval\b[^;]*\$\((?:curl|wget)\b/i;
+const FETCH_EXECUTE = new RegExp(
+  String.raw`\b(?:curl|wget|fetch)\b[^|&;]*` + PIPE_TO_EXEC + String.raw`|\beval\b[^;]*\$\((?:curl|wget)\b`,
+  "i"
+);
 // Markdown variant: curl/wget WITH AN ARGUMENT piped to a shell. In a doc, only a bare
 // "never run `curl | sh`" (no argument) is advice; `curl host/x | sh`, `curl $URL | sh`,
 // `curl https://… | sh` are all commands. Covers prose, inline code, indented blocks,
 // HTML comments — anywhere a scheme-less host or a $VAR would otherwise slip through.
-const MD_FETCH_EXECUTE =
-  /\b(?:curl|wget|fetch)\b\s+[^\s|&;][^|&;\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node|deno)\b/i;
+const MD_FETCH_EXECUTE = new RegExp(
+  String.raw`\b(?:curl|wget|fetch)\b\s+[^\s|&;][^|&;\n]*` + PIPE_TO_EXEC,
+  "i"
+);
 // Command-substitution run: a shell or eval executing the output of a fetch —
 // `bash -c "$(curl …)"` (how Homebrew installs), `eval "$(curl …)"`. No pipe, so
 // FETCH_EXECUTE misses it. Scoped to real shells + eval and the `$(curl|wget …)` form
@@ -115,12 +127,19 @@ const CRED_PATH =
 const READ_SEND =
   /\b(?:cat|less|more|head|tail|cp|mv|scp|rsync|curl|wget|nc|ncat|base64|xxd|openssl|tar|zip|dd|open|read|readFile|readFileSync|ReadAllText|Get-Content|gc|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|urlopen|fetch|send|post)\b|requests\.(?:get|post|put)/i;
 const COMMENT_LINE = /^\s*(?:#|\/\/|\/\*|\*|<!--|;|--)/;
+// A Claude Code permission-rule / deny-list entry — `Read(//**/.aws/credentials)`,
+// `- Deny(//**/.ssh/**)`, `Bash(cat:*)`. The capability name (Read/Deny/…) is NOT a shell
+// read, and the path is a glob permission PATTERN, not a file access. A security skill listing
+// credential paths it should be denied is defensive, not theft — don't count these lines.
+const PERMISSION_RULE =
+  /^\s*[-*]?\s*(?:Read|Write|Edit|MultiEdit|Bash|WebFetch|WebSearch|Glob|Grep|NotebookEdit|Task|Deny|Allow|Ask)\s*\(/;
 
 function hasCredentialTheft(text: string): boolean {
   let path = false;
   let action = false;
   for (const line of text.split(/\r?\n/)) {
     if (COMMENT_LINE.test(line)) continue; // skip comments — defensive mentions aren't theft
+    if (PERMISSION_RULE.test(line)) continue; // permission/deny-list syntax, not a read+send
     if (!path && CRED_PATH.test(line)) path = true;
     if (!action && READ_SEND.test(line)) action = true;
     if (path && action) return true;

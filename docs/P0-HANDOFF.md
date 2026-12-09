@@ -156,6 +156,22 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
      `suspicious-instruction` (core `integrity-scanner`)
    - A general prose/docs-example/permission region classifier is a **larger follow-up** (it's
      itself FP-prone); don't front-load it.
+   - **DONE** — spans both repos. **CLI `danger.ts`** (branch `feat/0.6.x-p0-detection`): (a)
+     `PERMISSION_RULE` skips Claude Code permission/deny-list lines (`- Read(//**/.aws/credentials)`,
+     `Deny(…)`, `Bash(…)`) in `hasCredentialTheft` — the capability name isn't a shell read and the
+     path is a glob pattern; (b) `PIPE_TO_EXEC` splits the fetch-execute tail — a SHELL (`| sh|bash|zsh`)
+     always executes piped stdin, a LANGUAGE RUNTIME only when it has no script source (`| python3`,
+     `| python3 -`), so `curl … | python3 -m json.tool` / `| node app.js` no longer flag as RCE.
+     **Core `integrity-scanner`** (branch `feat/0.2.0-confidence`, `3acd8e6`): `isQuotedMention`
+     downgrades a quoted/backticked injection phrase to **info** (shown, non-blocking); bare
+     imperative stays warning; obfuscated (zero-width) never downgrades.
+   - **Deliberately left for the general-prose follow-up** (NOT fixed here, per the note above):
+     attack-example prose/tables in security-auditing skills (`skill-security-auditor`,
+     `paperclip`'s `credentials.json` prose, a real `curl … | bash` install doc). Some even carry
+     `<!-- noqa: SEC-AUDITOR -->` markers — a future allowlist signal.
+   - **811 core (+3), CLI 166, danger 16/16, fp062 15/18, incidents 18/43 unchanged. Corpus: 119
+     → 112 blocked (6.52% → 6.14%), 7 high-confidence FP blocks cleared, 0 regressions, hard-zero
+     0.** First fix to move the *block* count (fixes #2–4 cleaned already-low-confidence findings).
 6. **Three-tier symlink** (CLI `bundle.ts`, already computes `escapes`): same-repo → **info**;
    outside-repo or absolute → **warning**; into `~/.ssh` / `~/.aws` / `.env` → **error**.
 7. **Documented-example allowlist** (core `secret-scanner` `isPlaceholder`/`isPlaceholderToken`):
