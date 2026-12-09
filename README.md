@@ -43,7 +43,8 @@ terminal) but do **not** block the gate or `add`. Precise matches — provider-f
 (`ghp_…`, `AKIA…`), private keys, dangerous commands — are high confidence and block as before.
 
 Pass **`--strict`** to also block on low-confidence findings, for CI teams that want the stricter
-posture:
+posture. Low-confidence findings are warnings, so on `check`/`manifest` pair it with
+`--fail-on warning` — `--strict` alone has no effect under the default `--fail-on error`:
 
 ```bash
 preflight manifest --fail-on warning --strict   # low-confidence guesses block too

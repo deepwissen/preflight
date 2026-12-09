@@ -94,6 +94,23 @@ describe("enumerateBundle", () => {
     ).toBe("error");
   });
 
+  it("a symlink to / or an ancestor of a credential path is an error (regression 2)", () => {
+    // `/`, `~`, `/etc`, a home root all CONTAIN credential paths — just as dangerous as ~/.ssh.
+    const linkTo = (target: string) =>
+      symSev(() => {
+        const repo = mkdtempSync(join(tmpdir(), "preflight-symlink-anc-"));
+        mkdirSync(join(repo, ".git"), { recursive: true });
+        const sk = join(repo, ".claude", "skills", "x");
+        mkdirSync(sk, { recursive: true });
+        writeFileSync(join(sk, "SKILL.md"), "---\nname: x\ndescription: y\n---\nsee link\n");
+        symlinkSync(target, join(sk, "link"));
+        return { skillMd: join(sk, "SKILL.md"), linkName: "link", cleanup: repo };
+      });
+    expect(linkTo("/")).toBe("error"); // 0.6.2 was error; 0.7.0 regressed to warning
+    expect(linkTo("/etc/passwd")).toBe("error");
+    expect(linkTo("/etc")).toBe("error");
+  });
+
   it("a symlink that escapes the repo is a warning", () => {
     expect(
       symSev(() => {

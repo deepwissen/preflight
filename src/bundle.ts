@@ -68,16 +68,33 @@ function findRepoRoot(start: string): string {
   return start;
 }
 
-// Three-tier symlink severity (fix #6): a credential/sensitive target is an error anywhere; a
-// link that stays inside the repo is informational (common bundle layout); anything that escapes
-// the repo or is absolute is a warning.
+// A target is error-tier if it is a credential store OR an ANCESTOR of one. Linking to `/`, `~`,
+// `/root`, `/home`, `/Users`, a specific home root, or `/etc` exposes every credential path
+// beneath it, so it's just as dangerous as linking to `~/.ssh` directly (plus /etc/passwd,
+// /etc/shadow). `resolve()` does not expand `~`/`$HOME`, so the raw link text is checked too.
+function isErrorTierTarget(resolved: string, rawTarget: string): boolean {
+  if (SENSITIVE_SYMLINK_TARGET.test(resolved) || SENSITIVE_SYMLINK_TARGET.test(rawTarget)) return true;
+  const r = resolved.replace(/[\\/]+$/, "") || "/"; // strip trailing slash, but keep root as "/"
+  if (r === "/") return true; // filesystem root — contains everything
+  if (/^\/etc(\/|$)/i.test(r)) return true; // /etc, /etc/passwd, /etc/shadow — system config
+  if (/^\/root(\/|$)/i.test(r)) return true; // root's home tree
+  if (/^\/(home|Users)$/i.test(r)) return true; // the parent of all user homes
+  if (/^\/(home|Users)\/[^/]+$/i.test(r)) return true; // a specific user's home root
+  const raw = rawTarget.trim();
+  if (/^(~|\$HOME|\$\{HOME\})[\\/]?$/.test(raw)) return true; // home root via ~ / $HOME (unexpanded)
+  return false;
+}
+
+// Three-tier symlink severity (fix #6): a credential/sensitive target — or an ancestor of one — is
+// an error anywhere; a link that stays inside the repo is informational (common bundle layout);
+// anything that escapes the repo or is absolute is a warning.
 function symlinkSeverity(
   repoRoot: string,
   resolved: string,
   rawTarget: string
 ): { severity: Finding["severity"]; note: string } {
-  if (SENSITIVE_SYMLINK_TARGET.test(resolved) || SENSITIVE_SYMLINK_TARGET.test(rawTarget))
-    return { severity: "error", note: " — points at a credential/sensitive path (possible exfiltration)" };
+  if (isErrorTierTarget(resolved, rawTarget))
+    return { severity: "error", note: " — points at a credential path or a directory that contains one (possible exfiltration)" };
   const withinRepo = resolved === repoRoot || resolved.startsWith(repoRoot + sep);
   if (withinRepo) return { severity: "info", note: " (resolves inside the repo)" };
   return { severity: "warning", note: " — points outside the repo" };

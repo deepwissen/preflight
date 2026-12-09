@@ -485,7 +485,13 @@ function annotatedRowFindings(row: SkillRow, accept?: AcceptCtx): {
   findings: Array<LocatedFinding | object>;
   bundle: object;
 } {
-  const tag = (file: string, f: { rule: string }): object => ({ ...f, ...findingAcceptance(f.rule, locatedPath(row, file), accept) });
+  // Always emit an explicit `confidence` in JSON (default "high"), matching SARIF's
+  // properties.confidence — so consumers can gate on it without guessing that a missing field = high.
+  const tag = (file: string, f: { rule: string }): object => ({
+    ...f,
+    confidence: (f as { confidence?: string }).confidence ?? "high",
+    ...findingAcceptance(f.rule, locatedPath(row, file), accept),
+  });
   return {
     findings: row.findings.map((f) => tag(row.path, f) as LocatedFinding),
     bundle: {
