@@ -174,6 +174,14 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
      0.** First fix to move the *block* count (fixes #2–4 cleaned already-low-confidence findings).
 6. **Three-tier symlink** (CLI `bundle.ts`, already computes `escapes`): same-repo → **info**;
    outside-repo or absolute → **warning**; into `~/.ssh` / `~/.aws` / `.env` → **error**.
+   - **DONE** — CLI branch `feat/0.6.x-p0-detection`: `findRepoRoot` (walks up to the `.git`/`.claude`
+     boundary) + `symlinkSeverity`. `SENSITIVE_SYMLINK_TARGET` (→ error) checks the resolved AND raw
+     target for `~/.ssh`,`~/.aws`,`.gnupg`,`.env`,`.netrc`,`credentials`,`id_rsa`,`*.pem/.key`…;
+     within-repo → info (the 67-case layout: a `.gemini/skills/*/SKILL.md` symlinked to a shared
+     `../../../agents/*.md`); escaping/absolute → warning. The old "any escape = error" test was
+     rewritten to the three tiers. **CLI 168 (+2), bundle 11/11; fp062 15/18, incidents 18/43, 811
+     core unchanged. Corpus: 112 → 45 blocked (6.14% → 2.47%), ~67 same-repo symlink blocks → info,
+     0 regressions, hard-zero 0.** Biggest single fix — bundle-symlink was 67 of the blocks.
 7. **Documented-example allowlist** (core `secret-scanner` `isPlaceholder`/`isPlaceholderToken`):
    `AKIAIOSFODNN7EXAMPLE`, the jwt.io sample token, Google's sample sheet
    `1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms`, repeated-char tokens (`ghp_aaaa…`),

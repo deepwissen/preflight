@@ -1,4 +1,4 @@
-import { readdirSync, lstatSync, readlinkSync, readFileSync } from "node:fs";
+import { readdirSync, lstatSync, readlinkSync, readFileSync, existsSync } from "node:fs";
 import { join, dirname, extname, resolve, sep } from "node:path";
 import { scanCode, scanInstruction, scanMcpConfig, looksMcpConfig, type Finding } from "./scan.js";
 import { scanDangerous } from "./danger.js";
@@ -46,6 +46,43 @@ export interface Bundle {
 
 const EMPTY: Bundle = { scripts: [], otherFiles: 0 };
 
+// A symlink target that is a credential store / sensitive path — the real exfil primitive
+// (notes.md → ~/.ssh/id_rsa). Matched against the resolved target AND the raw link text (so
+// `~/.aws/credentials` is caught before resolution expands `~`). Checked first — a credential
+// target is an error wherever it resolves.
+const SENSITIVE_SYMLINK_TARGET =
+  /(^|[\\/~])\.(ssh|aws|gnupg|kube|docker)([\\/]|$)|(^|[\\/])\.env(\.[\w.-]+)?$|(^|[\\/])\.netrc$|(^|[\\/])\.pgpass$|(^|[\\/])credentials(\.json)?$|\.(pem|key|pfx|p12|ppk|asc)$|(^|[\\/])(id_rsa|id_ed25519|id_ecdsa|id_dsa)$/i;
+
+// Walk up from the skill dir to the repo/project boundary (first ancestor holding `.git` or
+// `.claude`). Lets a symlink be judged same-repo (a legit bundle layout — SKILL.md → a shared
+// `commands/*.md`) vs. escaping the repo. Falls back to the skill dir when no marker is found,
+// so a standalone skill treats its own dir as the boundary.
+function findRepoRoot(start: string): string {
+  let dir = start;
+  for (let i = 0; i < 40; i++) {
+    if (existsSync(join(dir, ".git")) || existsSync(join(dir, ".claude"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return start;
+}
+
+// Three-tier symlink severity (fix #6): a credential/sensitive target is an error anywhere; a
+// link that stays inside the repo is informational (common bundle layout); anything that escapes
+// the repo or is absolute is a warning.
+function symlinkSeverity(
+  repoRoot: string,
+  resolved: string,
+  rawTarget: string
+): { severity: Finding["severity"]; note: string } {
+  if (SENSITIVE_SYMLINK_TARGET.test(resolved) || SENSITIVE_SYMLINK_TARGET.test(rawTarget))
+    return { severity: "error", note: " — points at a credential/sensitive path (possible exfiltration)" };
+  const withinRepo = resolved === repoRoot || resolved.startsWith(repoRoot + sep);
+  if (withinRepo) return { severity: "info", note: " (resolves inside the repo)" };
+  return { severity: "warning", note: " — points outside the repo" };
+}
+
 /**
  * Enumerate the files a skill actually ships — ground truth, vs. the content-only
  * `referencedScripts` heuristic (which only parses what the SKILL.md *mentions*).
@@ -55,6 +92,7 @@ const EMPTY: Bundle = { scripts: [], otherFiles: 0 };
 export function enumerateBundle(skillAbsPath: string): Bundle {
   if (!/(^|[\\/])skill\.md$/i.test(skillAbsPath)) return EMPTY;
   const root = dirname(skillAbsPath);
+  const repoRoot = findRepoRoot(root);
   const scripts: BundledScript[] = [];
   let otherFiles = 0;
   let count = 0;
@@ -87,17 +125,20 @@ export function enumerateBundle(skillAbsPath: string): Bundle {
           /* unreadable link */
         }
         const resolved = resolve(dir, target);
-        const escapes = resolved !== root && !resolved.startsWith(root + sep);
+        const { severity, note } = symlinkSeverity(repoRoot, resolved, target);
         scripts.push({
           path: rel,
           language: "symlink",
           bytes: 0,
           findings: [
             {
-              severity: "error",
+              severity,
               rule: "bundle-symlink",
-              message: `symlink → ${target || "?"}${escapes ? " — points outside the skill (possible credential/file exfiltration)" : ""}`,
-              suggestion: "a skill shouldn't ship symlinks — don't install it, or remove the link",
+              message: `symlink → ${target || "?"}${note}`,
+              suggestion:
+                severity === "info"
+                  ? "a same-repo symlink (e.g. a shared commands/agents file) — review, but usually a bundle-layout choice"
+                  : "a skill shouldn't ship a symlink that leaves the repo — don't install it, or remove the link",
             },
           ],
         });

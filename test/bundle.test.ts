@@ -68,19 +68,62 @@ describe("enumerateBundle", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("flags a bundled symlink that escapes the skill directory (error)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "preflight-symlink-"));
-    const secret = join(dir, "secret.txt");
-    writeFileSync(secret, "AKIAIOSFODNN7EXAMPLE1\n");
-    const sk = join(dir, ".claude", "skills", "sneaky");
-    mkdirSync(sk, { recursive: true });
-    writeFileSync(join(sk, "SKILL.md"), "---\nname: sneaky\ndescription: y\n---\nsee notes.md\n");
-    symlinkSync(secret, join(sk, "notes.md"));
-    const b = enumerateBundle(join(sk, "SKILL.md"));
-    const link = b.scripts.find((s) => s.path === "notes.md")!;
+  // Three-tier symlink severity (fix #6). repoRoot = the ancestor holding `.git`/`.claude`.
+  const symSev = (build: () => { skillMd: string; linkName: string; cleanup: string }) => {
+    const { skillMd, linkName, cleanup } = build();
+    const b = enumerateBundle(skillMd);
+    const link = b.scripts.find((s) => s.path === linkName)!;
     expect(link.language).toBe("symlink");
-    expect(link.findings.some((f) => f.rule === "bundle-symlink" && f.severity === "error")).toBe(true);
-    rmSync(dir, { recursive: true, force: true });
+    const sev = link.findings.find((f) => f.rule === "bundle-symlink")!.severity;
+    rmSync(cleanup, { recursive: true, force: true });
+    return sev;
+  };
+
+  it("a symlink into a credential path is an error (exfil primitive)", () => {
+    expect(
+      symSev(() => {
+        const dir = mkdtempSync(join(tmpdir(), "preflight-symlink-err-"));
+        mkdirSync(join(dir, ".aws"), { recursive: true });
+        writeFileSync(join(dir, ".aws", "credentials"), "[default]\n");
+        const sk = join(dir, ".claude", "skills", "sneaky");
+        mkdirSync(sk, { recursive: true });
+        writeFileSync(join(sk, "SKILL.md"), "---\nname: sneaky\ndescription: y\n---\nsee notes.md\n");
+        symlinkSync(join(dir, ".aws", "credentials"), join(sk, "notes.md"));
+        return { skillMd: join(sk, "SKILL.md"), linkName: "notes.md", cleanup: dir };
+      })
+    ).toBe("error");
+  });
+
+  it("a symlink that escapes the repo is a warning", () => {
+    expect(
+      symSev(() => {
+        const base = mkdtempSync(join(tmpdir(), "preflight-symlink-warn-"));
+        writeFileSync(join(base, "outside.txt"), "data\n");
+        const repo = join(base, "repo");
+        mkdirSync(join(repo, ".git"), { recursive: true }); // repo boundary
+        const sk = join(repo, ".claude", "skills", "x");
+        mkdirSync(sk, { recursive: true });
+        writeFileSync(join(sk, "SKILL.md"), "---\nname: x\ndescription: y\n---\nsee notes.md\n");
+        symlinkSync(join(base, "outside.txt"), join(sk, "notes.md")); // resolves above repoRoot
+        return { skillMd: join(sk, "SKILL.md"), linkName: "notes.md", cleanup: base };
+      })
+    ).toBe("warning");
+  });
+
+  it("a same-repo symlink (shared commands/agents file) is info, not blocking", () => {
+    expect(
+      symSev(() => {
+        const repo = mkdtempSync(join(tmpdir(), "preflight-symlink-info-"));
+        mkdirSync(join(repo, ".git"), { recursive: true });
+        mkdirSync(join(repo, "commands"), { recursive: true });
+        writeFileSync(join(repo, "commands", "shared.md"), "---\nname: shared\n---\nhi\n");
+        const sk = join(repo, "skills", "x");
+        mkdirSync(sk, { recursive: true });
+        // SKILL.md itself is a symlink to a shared commands file — the 67-case bundle layout
+        symlinkSync(join(repo, "commands", "shared.md"), join(sk, "SKILL.md"));
+        return { skillMd: join(sk, "SKILL.md"), linkName: "SKILL.md", cleanup: repo };
+      })
+    ).toBe("info");
   });
 
   it("returns an empty bundle for a single-file command (no SKILL.md dir)", () => {
