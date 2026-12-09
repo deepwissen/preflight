@@ -1,11 +1,16 @@
 // preflight scenario harness — each scenario gets a fresh project dir + HOME.
 // Usage: node harness.mjs <scenario-module.mjs> [PF command, default: npx -y @deepwissen/preflight@latest]
 import { mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 
-const PF = (process.argv[3] || "npx -y @deepwissen/preflight@latest").split(" ");
+// Resolve a RELATIVE script path (e.g. "node ./dist/bin.js") to absolute at startup — here cwd is
+// the repo root. We spawn each scenario with cwd set to a temp fixture dir, where "./dist/bin.js"
+// wouldn't resolve. (A bare command like `npx` / `node` or an absolute path is left untouched.)
+const PF = (process.argv[3] || "npx -y @deepwissen/preflight@latest")
+  .split(" ")
+  .map((a) => (/^\.\.?\//.test(a) ? resolve(a) : a));
 const { scenarios } = await import(process.argv[2]);
 
 function writeTree(root, tree = {}) {
