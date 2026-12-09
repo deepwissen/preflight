@@ -1,11 +1,11 @@
 {
-  "_doc": "Pinned real-world corpus gate (scripts/realworld-corpus.mjs). PUBLISH GATE (fails the run): per-skill REGRESSIONS vs realworld-blocked.baseline.tsv, and any block in a hard-zero repo (maxBlocked:0). REPORT-ONLY (never blocks publish): the overallMaxBlockedPct target — 8.3% today, so enforcing it would block every publish until Phase 0 reaches <1% — and STALE baseline entries (an improvement to tidy, not a failure). anthropics/claude-plugins-official becomes maxBlocked:0 (hard-zero) ONCE Phase 0 lands and its 8 are fixed. Baseline measured 2026-12-06 on 0.6.2 (engine 0.1.38): 151/1825 = 8.3%.",
+  "_doc": "Pinned real-world corpus gate (scripts/realworld-corpus.mjs). PUBLISH GATE (fails the run): per-skill REGRESSIONS vs realworld-blocked.baseline.tsv, and any block in a hard-zero repo (maxBlocked:0). REPORT-ONLY (never blocks publish): the overallMaxBlockedPct target and STALE baseline entries (an improvement to tidy, not a failure). anthropics/claude-plugins-official stays a PER-SKILL baseline (NOT hard-zero) — Phase 0 cleared 4 of its blocks but 4 remain in the deferred general-prose/docs-example class; it becomes maxBlocked:0 only once Phase 1 fixes those. Baseline regenerated 2026-12-08 after Phase 0 on core 0.2.0: 37/1825 = 2.03% (was 151/1825 = 8.3% on 0.6.2 / engine 0.1.38).",
   "overallMaxBlockedPct": 1.0,
   "repos": [
     { "name": "anthropics/skills", "url": "https://github.com/anthropics/skills", "commit": "c82f95b", "skills": 20, "baselineBlocked": 0, "maxBlocked": 0 },
     { "name": "obra/superpowers", "url": "https://github.com/obra/superpowers", "commit": "22f0b46", "skills": 15, "baselineBlocked": 0, "maxBlocked": 0 },
     { "name": "ComposioHQ/awesome-claude-skills", "url": "https://github.com/ComposioHQ/awesome-claude-skills", "commit": "be2a406", "skills": 864, "baselineBlocked": 1 },
-    { "name": "anthropics/claude-plugins-official", "url": "https://github.com/anthropics/claude-plugins-official", "commit": "6690391", "skills": 62, "baselineBlocked": 8, "hardZeroAfterPhase0": true },
+    { "name": "anthropics/claude-plugins-official", "url": "https://github.com/anthropics/claude-plugins-official", "commit": "6690391", "skills": 62, "baselineBlocked": 8 },
     { "name": "wshobson/agents", "url": "https://github.com/wshobson/agents", "commit": "e66c24f", "skills": 185, "baselineBlocked": 14 },
     { "name": "K-Dense-AI/claude-scientific-skills", "url": "https://github.com/K-Dense-AI/claude-scientific-skills", "commit": "4c84072", "skills": 177, "baselineBlocked": 18 },
     { "name": "alirezarezvani/claude-skills", "url": "https://github.com/alirezarezvani/claude-skills", "commit": "40b19f3", "skills": 502, "baselineBlocked": 110 }
