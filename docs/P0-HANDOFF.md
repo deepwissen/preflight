@@ -131,6 +131,23 @@ and keep every attack/secret suite green ("fixing false alarms by catching less 
      `ACDEFGHIKLMNPQRSTVWYBXZUO` passes all three; a real key fails (a) and (c).
    - **Add a must-fire control:** a letters-only *random* key (e.g. a base32 seed / mixed-case
      random letters) must still fire, so the exemption can't quietly swallow real secrets.
+   - **DONE** — core branch `feat/0.2.0-confidence`: `isAlphabetConstant(value)` exemption in the
+     entropy layer (Layer 3). All three conditions enforced: (a) all-distinct, (b) alphabetical
+     order OR a known biological alphabet (`KNOWN_ALPHABET_CONSTANTS`: amino acids incl. BXZUO,
+     nucleotide IUPAC, DNA/RNA), (c) single-case. Closes the canonical `ACDEFGHIKLMNPQRSTVWYBXZUO`
+     4.64 FP (in `.md` and `.py`).
+     - **Key finding that shaped the scope:** in the standalone entropy layer, pure **hex maxes at
+       4.0** and a **21-char base32 seed is 3.82** — *neither ever reaches the 4.5 threshold*, so
+       this layer only fires on high-charset-diversity strings. The one FP class that clears 4.5
+       with a non-secret shape is exactly the all-distinct letters-only alphabet constant, so the
+       exemption is precisely targeted. (hex/base32 secrets are caught by the provider + keyword
+       layers, unaffected.) A full positive-shape gate was deliberately NOT added — it would risk
+       dropping a short (<20 char) mixed-case letter key the must-fire control protects.
+     - **Must-fire holds:** mixed-case random key fires (not single-case); base32 seed has digits
+       (not letters-only); unsorted/unknown all-distinct uppercase fails (b). **+4 core tests; 808
+       core, CLI 166, fp062 15/18, incidents 18/43 unchanged. Corpus: 119/1825, 0 regressions,
+       hard-zero 0** (blocked unchanged — high-entropy is already low-confidence from fix #1; #4
+       removes the false *finding* entirely).
 5. **Targeted context fixes (cheap, high-value — before any general region classifier).**
    - deny-/permission-list syntax → not `script-credential-access` (CLI `danger.ts`)
    - `… | python3 <file>` / `| python3 -`-vs-`| sh|bash` → only pipe-to-interpreter is
