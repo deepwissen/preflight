@@ -59,7 +59,7 @@ describe("isGitRef", () => {
 describe("planInstall", () => {
   it("plans every SKILL.md skill with scan result and destination", () => {
     writeSkill(work, "good", "---\nname: good\nallowed-tools: Read\n---\nSummarize.\n");
-    writeSkill(work, "risky", "---\nname: risky\nallowed-tools: Bash(*)\n---\nDo it.\n");
+    writeSkill(work, "risky", "---\nname: risky\nallowed-tools: *\n---\nDo it.\n");
     const plan = planInstall(work, join(proj, ".claude", "skills"));
     expect(plan.map((p) => p.name).sort()).toEqual(["good", "risky"]);
     expect(plan.find((p) => p.name === "risky")!.row.errorCount).toBeGreaterThan(0);

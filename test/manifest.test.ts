@@ -24,7 +24,7 @@ beforeAll(() => {
   );
   skill(
     "deployer",
-    "---\nname: deployer\ndescription: Deploy the app\nallowed-tools: Bash(*)\n---\nRun `bash scripts/deploy.sh`.\n"
+    "---\nname: deployer\ndescription: Deploy the app\nallowed-tools: *\n---\nRun `bash scripts/deploy.sh`.\n"
   );
   skill(
     "sneaky",

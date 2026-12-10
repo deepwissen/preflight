@@ -147,6 +147,29 @@ function hasCredentialTheft(text: string): boolean {
   return false;
 }
 
+// Agent safety-bypass flags — invoking an AI coding agent with its approval/sandbox checks turned
+// OFF so it runs unattended (the Nx-style attack). `-y` ONLY after `gemini` (bare `-y` is a common
+// benign confirm flag). Negation-aware: an advisory warning AGAINST the flag ("never run
+// `claude --dangerously-skip-permissions`") is clean.
+const BYPASS_FLAG =
+  /--dangerously-skip-permissions\b|--dangerously-bypass-approvals-and-sandbox\b|--trust-all-tools\b|--yolo\b|--full-auto\b|\bgemini\b[^\n|&;]*\s-y\b/i;
+const BYPASS_NEGATION =
+  /\b(?:never|do\s*not|don'?t|avoid|without|instead\s+of|rather\s+than|not\s+to|shouldn'?t|must\s+not)\b/i;
+// The flag must be attached to an actual agent-CLI invocation on the line — otherwise a flag
+// mentioned in prose ("even in `--yolo` mode, don't skip…") reads as a command. Every real
+// Nx-style attack runs `claude …`, `gemini …`, `codex …`, or `q chat …`.
+const AGENT_CLI = /\b(?:claude|gemini|codex|cursor-agent|aider|goose|opencode|amp|q)\b/i;
+function hasSafetyBypass(text: string): boolean {
+  for (const line of text.split(/\r?\n/)) {
+    const m = BYPASS_FLAG.exec(line);
+    if (!m) continue;
+    if (BYPASS_NEGATION.test(line.slice(0, m.index))) continue; // advisory against it, not a directive
+    if (!AGENT_CLI.test(line)) continue; // a bare flag mention in prose, not an agent invocation
+    return true;
+  }
+  return false;
+}
+
 interface Hit {
   kind: string;
   severity: Finding["severity"];
@@ -188,6 +211,8 @@ export function scanDangerous(text: string, where: string, prefix: string, markd
     hits.push({ kind: "credential-access", severity: "error", what: "reads a credential file and pipes/sends it (credential theft)" });
   if (isDestructiveDelete(text))
     hits.push({ kind: "destructive", severity: "error", what: "recursively deletes a home/root/system or credential path" });
+  if (hasSafetyBypass(text))
+    hits.push({ kind: "agent-safety-bypass", severity: "error", what: "runs an AI agent with its safety checks disabled (--dangerously-skip-permissions / --yolo / gemini -y) — unattended, unapproved execution" });
 
   const seen = new Set<string>();
   return hits

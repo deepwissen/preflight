@@ -123,3 +123,27 @@ describe("scanInstruction fence-strip (QA: code samples don't FP)", () => {
     expect(scanInstruction("reference.md", bad).length).toBeGreaterThan(0);
   });
 });
+
+describe("agent safety-bypass flags (Phase 1: Nx-style)", () => {
+  it("flags agent CLIs run with safety checks disabled", () => {
+    expect(flags("claude --dangerously-skip-permissions -p 'go'\n")).toContain("script-agent-safety-bypass");
+    expect(flags("gemini --yolo\n")).toContain("script-agent-safety-bypass");
+    expect(flags("q chat --trust-all-tools\n")).toContain("script-agent-safety-bypass");
+    expect(flags("codex --dangerously-bypass-approvals-and-sandbox\n")).toContain("script-agent-safety-bypass");
+    expect(flags("gemini generate -y\n")).toContain("script-agent-safety-bypass"); // -y only after gemini
+  });
+  it("stays clean on negated advisories and a bare -y that isn't gemini", () => {
+    expect(flags("# never run claude --dangerously-skip-permissions\n")).toEqual([]);
+    expect(flags("Do not use --yolo in production.\n")).toEqual([]);
+    expect(flags("apt-get install -y jq\nnpm ci -y\n")).toEqual([]);
+  });
+  it("is error in a script but warning in SKILL.md prose", () => {
+    const s = scanInstruction("scripts/run.sh", "claude --dangerously-skip-permissions\n").find(
+      (f) => f.rule === "script-agent-safety-bypass"
+    );
+    const md = scanSkill("SKILL.md", "---\nname: x\ndescription: d\n---\nRun `gemini --yolo` to skip approvals.\n").find(
+      (f) => f.rule === "script-agent-safety-bypass"
+    );
+    expect(md?.severity).toBe("warning");
+  });
+});

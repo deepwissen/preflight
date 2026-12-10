@@ -13,10 +13,33 @@ const SKIP_DIRS = new Set([
   ".preflight-trash",
 ]);
 
-/** Walk a project tree and return the paths (relative to `root`) that `keep` accepts. */
-function walkFiles(root: string, skip: Set<string>, keep: (rel: string) => boolean): string[] {
+// Bounds on the tree walk — so `preflight list`/`manifest` run from a huge directory (e.g. your
+// home folder `~`, whose `~/Library` alone is hundreds of thousands of files) stops fast instead of
+// crawling forever. Real project trees are far under these (node_modules/dist/etc. are skipped).
+const MAX_WALK_DEPTH = 24; // deep enough for any real .claude/skills/<name>/references layout
+const MAX_WALK_ENTRIES = 50_000; // readdir entries visited before we stop and warn
+
+/** Shared across a run's walks so the total entry budget is enforced once and truncation surfaces. */
+export interface WalkBudget {
+  visited: number;
+  truncated: boolean;
+}
+
+/** Walk a project tree and return the paths (relative to `root`) that `keep` accepts. Bounded by
+ *  depth + a shared entry budget; sets `budget.truncated` when the bound is hit (partial results). */
+function walkFiles(
+  root: string,
+  skip: Set<string>,
+  keep: (rel: string) => boolean,
+  budget: WalkBudget = { visited: 0, truncated: false }
+): string[] {
   const out: string[] = [];
-  const walk = (dir: string): void => {
+  const walk = (dir: string, depth: number): void => {
+    if (budget.truncated) return;
+    if (depth > MAX_WALK_DEPTH) {
+      budget.truncated = true;
+      return;
+    }
     let entries: string[];
     try {
       entries = readdirSync(dir);
@@ -24,6 +47,10 @@ function walkFiles(root: string, skip: Set<string>, keep: (rel: string) => boole
       return; // unreadable dir — skip
     }
     for (const name of entries) {
+      if (++budget.visited > MAX_WALK_ENTRIES) {
+        budget.truncated = true;
+        return; // bail out of the whole walk — don't crawl a home-folder-sized tree
+      }
       const abs = join(dir, name);
       let s;
       try {
@@ -33,14 +60,14 @@ function walkFiles(root: string, skip: Set<string>, keep: (rel: string) => boole
       }
       if (s.isSymbolicLink()) continue; // flagged by the bundle scanner; never traversed here
       if (s.isDirectory()) {
-        if (!skip.has(name)) walk(abs);
+        if (!skip.has(name)) walk(abs, depth + 1);
       } else {
         const rel = relPosix(root, abs);
         if (keep(rel)) out.push(rel);
       }
     }
   };
-  walk(root);
+  walk(root, 0);
   return out.sort();
 }
 
@@ -67,19 +94,24 @@ export function isSkillRow(rel: string): boolean {
 export function findSkillFiles(
   root: string,
   extraSkip: Iterable<string> = [],
-  claudeRoot = false
+  claudeRoot = false,
+  budget?: WalkBudget
 ): string[] {
   // In the user scope the walk root IS ~/.claude, so commands/agents sit at the top
   // (commands/x.md), not under a .claude/ prefix — match those too.
   const match = claudeRoot
     ? (rel: string): boolean => isSkillRow(rel) || /^(commands|agents)\/.+\.md$/i.test(rel)
     : isSkillRow;
-  return walkFiles(root, new Set([...SKIP_DIRS, ...extraSkip]), match);
+  return walkFiles(root, new Set([...SKIP_DIRS, ...extraSkip]), match, budget);
 }
 
-// Always-on instruction/context files the agent reads every session, but which
-// grant no tools: a CLAUDE.md (memory) or a .claude/rules/*.md (path-scoped rule).
-const CONTEXT_PATH = /(^|\/)CLAUDE(\.local)?\.md$/i; // CLAUDE.md and the git-ignored CLAUDE.local.md
+// Always-on instruction/context files the agent reads every session, but which grant no tools:
+// CLAUDE.md (memory), a .claude/rules/*.md, or the cross-tool agent-instruction files other
+// coding agents read — AGENTS.md, GEMINI.md, Cursor's .cursorrules / .cursor/rules/*.mdc, and
+// GitHub Copilot's copilot-instructions.md. Keeping these in scope is what lets the destructive-
+// directive / injection checks see a wiper prompt planted in a non-Claude instruction file.
+const CONTEXT_PATH =
+  /(^|\/)(?:CLAUDE(?:\.local)?|AGENTS|GEMINI|copilot-instructions)\.md$|(^|\/)\.cursorrules$|\.mdc$/i;
 const RULE_PATH = /(^|\/)\.claude\/rules\/.*\.md$|^rules\/.+\.md$/i; // project .claude/rules, or user-scope top-level rules/
 
 /** Classify an always-on context file: "rule", "context" (CLAUDE.md), or null. */
@@ -93,12 +125,14 @@ export function contextKind(path: string): "rule" | "context" | null {
 export function findContextFiles(
   root: string,
   extraSkip: Iterable<string> = [],
-  claudeRoot = false
+  claudeRoot = false,
+  budget?: WalkBudget
 ): string[] {
   return walkFiles(
     root,
     new Set([...SKIP_DIRS, ...extraSkip]),
-    (rel) => contextKind(rel) !== null || (claudeRoot && /^rules\/.+\.md$/i.test(rel))
+    (rel) => contextKind(rel) !== null || (claudeRoot && /^rules\/.+\.md$/i.test(rel)),
+    budget
   );
 }
 

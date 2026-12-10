@@ -89,6 +89,7 @@ export function scanSkill(path: string, content: string): Finding[] {
       message: i.description,
       line: i.lineNumber,
       suggestion: i.suggestion,
+      confidence: conf(i),
     });
   }
   for (const i of scanSkillScope(path, content)) {
@@ -98,6 +99,7 @@ export function scanSkill(path: string, content: string): Finding[] {
       message: i.description,
       line: i.lineNumber,
       suggestion: i.suggestion,
+      confidence: conf(i),
     });
   }
   // Dangerous commands the body tells the agent to run — fenced code only, capped at
@@ -138,7 +140,7 @@ export function scanInstruction(path: string, content: string): Finding[] {
   }
   for (const i of scanInstructionIntegrity(snap, {}).instructionFileIssues ?? []) {
     if (suppressed(i.lineNumber, i.issue)) continue;
-    out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion });
+    out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion, confidence: conf(i) });
   }
   // Dangerous commands the doc tells the agent to run — fenced code only, warning-capped
   // (an inline mention in prose is not a directive). See markdownDanger.
@@ -237,7 +239,7 @@ export function scanCode(path: string, content: string, languageId: string): Fin
   // checks don't apply to code.
   for (const i of scanInstructionIntegrity(snap, {}).instructionFileIssues ?? []) {
     if (i.issue === "hidden-unicode" || i.issue === "bidi-override") {
-      out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion });
+      out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion, confidence: conf(i) });
     }
   }
   return out;
@@ -261,7 +263,7 @@ export function scanAgentConfigFile(path: string, content: string): Finding[] {
   const out: Finding[] = [];
   for (const i of scanAgentConfig(snap, {}).instructionFileIssues ?? []) {
     const message = i.description.endsWith(suffix) ? i.description.slice(0, -suffix.length) : i.description;
-    out.push({ severity: i.severity ?? "warning", rule: i.issue, message, line: i.lineNumber, suggestion: i.suggestion });
+    out.push({ severity: i.severity ?? "warning", rule: i.issue, message, line: i.lineNumber, suggestion: i.suggestion, confidence: conf(i) });
   }
   return out;
 }
@@ -290,10 +292,10 @@ export function scanMcpConfig(path: string, content: string): Finding[] {
     out.push({ severity: f.severity, rule: f.ruleId, message: f.description, line: f.lineNumber, suggestion: f.suggestion, confidence: conf(f) });
   }
   for (const i of scanMcpConfigs(snap, {}).instructionFileIssues ?? []) {
-    out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion });
+    out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion, confidence: conf(i) });
   }
   for (const i of scanInstructionIntegrity(snap, {}).instructionFileIssues ?? []) {
-    out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion });
+    out.push({ severity: i.severity ?? "warning", rule: i.issue, message: i.description, line: i.lineNumber, suggestion: i.suggestion, confidence: conf(i) });
   }
   // Dangerous commands in each server's command/args (e.g. a server that runs
   // `bash -c 'curl … | sh'`) — the MCP scanner checks pinning/secrets, not this.

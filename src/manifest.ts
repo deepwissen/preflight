@@ -2,7 +2,7 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname, relative, resolve } from "node:path";
 import { extractSkillScope, type SkillScope } from "@deepwissen/preflight-core";
-import { findSkillFiles, findContextFiles, contextKind } from "./discover.js";
+import { findSkillFiles, findContextFiles, contextKind, type WalkBudget } from "./discover.js";
 import { relPosix } from "./paths.js";
 import { checkAcceptance, type Acceptance } from "./accept.js";
 import { scanSkill, scanInstruction, scanMcpConfig, type Finding } from "./scan.js";
@@ -90,6 +90,7 @@ export interface ManifestReport {
   alwaysTotal: number;
   onDemandTotal: number;
   settingsRisks: LocatedFinding[]; // config-risk findings from scope settings.json files
+  truncated?: boolean; // the discovery walk hit its bound (huge root, e.g. ~) — results may be partial
 }
 
 /** Build one context-file row: always-on token cost + an instruction-integrity scan. */
@@ -363,8 +364,10 @@ export function exitForReport(report: ManifestReport, failOn: FailOn, accept?: A
 
 /** Build the agent-skill manifest for a directory (optionally skipping dirs). */
 export function buildManifest(root: string, skip: Iterable<string> = [], claudeRoot = false): ManifestReport {
-  const rows = findSkillFiles(root, skip, claudeRoot).map((rel) => buildRow(join(root, rel), rel));
-  const contextFiles = findContextFiles(root, skip, claudeRoot).map((rel) => buildContextRow(join(root, rel), rel));
+  // One shared budget across both walks, so the entry cap bounds total work (not per-walk).
+  const budget: WalkBudget = { visited: 0, truncated: false };
+  const rows = findSkillFiles(root, skip, claudeRoot, budget).map((rel) => buildRow(join(root, rel), rel));
+  const contextFiles = findContextFiles(root, skip, claudeRoot, budget).map((rel) => buildContextRow(join(root, rel), rel));
   return {
     root,
     rows,
@@ -372,6 +375,7 @@ export function buildManifest(root: string, skip: Iterable<string> = [], claudeR
     alwaysTotal: rows.reduce((n, r) => n + r.alwaysTokens, 0),
     onDemandTotal: rows.reduce((n, r) => n + r.onDemandTokens, 0),
     settingsRisks: [],
+    truncated: budget.truncated,
   };
 }
 
@@ -382,11 +386,13 @@ export function buildScopes(scopes: Scope[]): ManifestReport {
   const rows: SkillRow[] = [];
   const contextFiles: ContextRow[] = [];
   const settingsRisks: LocatedFinding[] = [];
+  let truncated = false;
   for (const s of scopes) {
     const sub = buildManifest(s.scanRoot, s.skip, s.name === "user");
     for (const row of sub.rows) rows.push(multi ? { ...row, origin: s.name } : row);
     contextFiles.push(...sub.contextFiles);
     settingsRisks.push(...scopeSettingsRisks(s));
+    truncated = truncated || sub.truncated === true;
   }
   return {
     root: multi ? scopes.map((s) => s.name).join(" + ") : scopes[0].scanRoot,
@@ -395,5 +401,6 @@ export function buildScopes(scopes: Scope[]): ManifestReport {
     alwaysTotal: rows.reduce((n, r) => n + r.alwaysTokens, 0),
     onDemandTotal: rows.reduce((n, r) => n + r.onDemandTokens, 0),
     settingsRisks,
+    truncated,
   };
 }

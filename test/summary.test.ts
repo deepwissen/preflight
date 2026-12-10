@@ -27,7 +27,7 @@ describe("summaryLine — answer-first headline", () => {
   it("✗ with an error-level finding, and counts attention", () => {
     const root = project({
       good: "---\nname: good\ndescription: x\nallowed-tools: Read\n---\nGo.\n",
-      broad: "---\nname: broad\ndescription: x\nallowed-tools: Bash(*)\n---\nGo.\n",
+      broad: "---\nname: broad\ndescription: x\nallowed-tools: *\n---\nGo.\n",
     });
     const line = summaryLine(buildManifest(root));
     expect(line).toContain("✗");

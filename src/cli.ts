@@ -86,6 +86,16 @@ function scopesFromFlags(
   return [projectScope(projectRoot)];
 }
 
+/** The discovery walk is bounded; if it stopped early (a huge root like `~`), say so on stderr so
+ *  the user knows results may be partial and how to scope it — rather than silently truncating. */
+function warnIfTruncated(report: { truncated?: boolean }, root: string, err: (s: string) => void): void {
+  if (!report.truncated) return;
+  err(
+    `preflight: stopped scanning after too many files under ${root} — results may be incomplete.\n` +
+      `  Run inside your project directory, pass a path (e.g. preflight list ./my-project), or use --global for personal skills.\n`
+  );
+}
+
 /** This package's own version, read from its package.json (dist/cli.js → ../package.json)
  *  so `--version` can never drift from what npm published. */
 function selfVersion(): string {
@@ -247,6 +257,7 @@ function runManifest(argv: string[], out: (s: string) => void, err: (s: string) 
   }
 
   const report = buildScopes(scopesFromFlags(values, projectRoot));
+  warnIfTruncated(report, projectRoot, err);
   // Scoped acceptance: read-only from the PROJECT ROOT (never staged/scanned content).
   const accept = { acceptances: loadAcceptances(projectRoot), projectRoot };
   if (acceptancesCorrupt(projectRoot)) {
@@ -367,6 +378,7 @@ function runList(argv: string[], out: (s: string) => void, err: (s: string) => v
     return 2;
   }
   const report = buildScopes(scopesFromFlags(values, projectRoot));
+  warnIfTruncated(report, projectRoot, err);
   // --json / --sarif are documented as global output formats; honor them on list too
   // (same report as manifest, lighter human view by default).
   if (values.sarif) {

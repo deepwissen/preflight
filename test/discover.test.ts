@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findSkillFiles, findContextFiles, contextKind } from "../src/discover.js";
-import { buildContextRow } from "../src/manifest.js";
+import { buildContextRow, buildManifest } from "../src/manifest.js";
 
 describe("findSkillFiles — symlink DoS guard", () => {
   let root: string;
@@ -67,5 +67,31 @@ describe("discovery coverage (files Claude Code loads)", () => {
     const row = buildContextRow(join(root, "CLAUDE.md"), "CLAUDE.md");
     expect(row.warnCount + row.errorCount).toBeGreaterThan(0);
     expect(row.findings.some((f) => f.message.includes("@docs/agent.md"))).toBe(true);
+  });
+});
+
+describe("bounded walk (does not run away on a huge/deep tree)", () => {
+  it("stops and marks the report truncated past the depth bound, and returns promptly", () => {
+    const root = mkdtempSync(join(tmpdir(), "pf-deep-"));
+    // a chain far deeper than MAX_WALK_DEPTH, with a skill buried at the bottom
+    let dir = root;
+    for (let i = 0; i < 40; i++) dir = join(dir, `lvl${i}`);
+    mkdirSync(join(dir, ".claude", "skills", "deep"), { recursive: true });
+    writeFileSync(join(dir, ".claude", "skills", "deep", "SKILL.md"), "---\nname: deep\ndescription: d\n---\nhi\n");
+    const t0 = Date.now();
+    const report = buildManifest(root);
+    expect(Date.now() - t0).toBeLessThan(2000); // promptly — no runaway crawl
+    expect(report.truncated).toBe(true); // the bound was hit; results are partial
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("a normal shallow project completes without truncation", () => {
+    const root = mkdtempSync(join(tmpdir(), "pf-shallow-"));
+    mkdirSync(join(root, ".claude", "skills", "a"), { recursive: true });
+    writeFileSync(join(root, ".claude", "skills", "a", "SKILL.md"), "---\nname: a\ndescription: d\n---\nhi\n");
+    const report = buildManifest(root);
+    expect(report.truncated).toBeFalsy();
+    expect(report.rows).toHaveLength(1);
+    rmSync(root, { recursive: true, force: true });
   });
 });

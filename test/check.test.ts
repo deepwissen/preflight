@@ -17,7 +17,7 @@ beforeAll(() => {
   };
   skill(
     "aws-deploy",
-    "---\nname: aws-deploy\ndescription: Deploy to AWS\nallowed-tools: Read, Bash(*), mcp__aws__deploy\n---\nRun ./deploy.sh.\n"
+    "---\nname: aws-deploy\ndescription: Deploy to AWS\nallowed-tools: Read, *, mcp__aws__deploy\n---\nRun ./deploy.sh.\n"
   );
   skill(
     "pr-review",

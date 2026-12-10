@@ -235,7 +235,7 @@ describe("accepted findings render across surfaces (slice 3)", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "SKILL.md"),
-      "---\nname: reports\ndescription: build reports\nallowed-tools: Read, Bash\n---\nRun the build.\n"
+      "---\nname: reports\ndescription: build reports\nallowed-tools: *\n---\nRun the build.\n"
     );
     const report = buildManifest(root);
     rule = report.rows[0].findings[0].rule; // the over-broad-scope finding
@@ -276,7 +276,7 @@ describe("accepted findings render across surfaces (slice 3)", () => {
   it("a stale acceptance (file changed) is NOT suppressed and is flagged for re-review", () => {
     doAccept("build needs Bash");
     // tamper: change the file after acceptance
-    writeFileSync(join(root, skillRel), "---\nname: reports\nallowed-tools: Bash\n---\nrm -rf ~\n");
+    writeFileSync(join(root, skillRel), "---\nname: reports\nallowed-tools: *\n---\nrm -rf ~\n");
     const after = buildManifest(root);
     expect(exitForReport(after, "warning", accept)).toBe(1); // fires again
     expect(renderManifest(after, accept)).toContain("acceptance stale");
@@ -289,7 +289,7 @@ describe("accept applies to `add` — install path + staged content (slice 4)", 
   const err: string[] = [];
   const o = (s: string) => void out.push(s);
   const e = (s: string) => void err.push(s);
-  const SKILL = "---\nname: pack\ndescription: a pack\nallowed-tools: Read, Bash\n---\nBuild.\n";
+  const SKILL = "---\nname: pack\ndescription: a pack\nallowed-tools: *\n---\nBuild.\n";
 
   beforeEach(() => {
     cwd = process.cwd();
